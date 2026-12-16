@@ -139,14 +139,49 @@ export async function igDiscover(q, env) {
 }
 
 // 발송: channel 'email' | 'dm'
+// ---------- 이메일 발송 ----------
+// ① Brevo API (BREVO_API_KEY + MAIL_FROM)  ② 없으면 메일 사이트와 같은 Gmail 중계 Worker(weplatform-mail-relay)로 SMTP 발송
+//    (GMAIL_USER + GMAIL_APP_PASSWORD + MAIL_RELAY_SECRET, 중계는 서비스 바인딩 RELAY 또는 MAIL_RELAY_URL)
+const EMAIL_RE = /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/;
+export const mailVia = env => env.BREVO_API_KEY && env.MAIL_FROM ? 'brevo'
+  : env.GMAIL_USER && env.GMAIL_APP_PASSWORD && env.MAIL_RELAY_SECRET && (env.RELAY || env.MAIL_RELAY_URL) ? 'gmail' : '';
+const b64 = s => { const u = typeof s === 'string' ? new TextEncoder().encode(s) : s; let bin = ''; for (let i = 0; i < u.length; i += 0x8000) bin += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(bin); };
+// 헤더용 RFC 2047 인코딩 — 한 조각(encoded-word)이 75자를 넘지 않게 글자 단위로 나눈다
+const encWord = s => { s = String(s).replace(/[\r\n]+/g, ' '); if (/^[\x20-\x7e]*$/.test(s)) return s;
+  const out = []; let cur = '', n = 0; for (const ch of s) { const k = new TextEncoder().encode(ch).length; if (n + k > 42) { out.push(cur); cur = ''; n = 0; } cur += ch; n += k; } if (cur) out.push(cur);
+  return out.map(p => '=?UTF-8?B?' + b64(p) + '?=').join('\r\n '); };
+export function buildMime({ from, fromName, to, replyTo, subject, text }) {
+  const dom = from.split('@')[1] || 'localhost';
+  const body = b64(String(text).replace(/\r?\n/g, '\r\n')).replace(/.{1,76}/g, '$&\r\n');
+  return [`From: ${encWord(fromName)} <${from}>`, `To: <${to}>`, ...(replyTo ? [`Reply-To: <${replyTo}>`] : []), `Subject: ${encWord(subject)}`,
+    `Date: ${new Date().toUTCString()}`, `Message-ID: <${crypto.randomUUID()}@${dom}>`, 'MIME-Version: 1.0', 'Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64', '', body].join('\r\n');
+}
+async function sendMail(env, to, subject, text) {
+  const via = mailVia(env), name = env.MAIL_FROM_NAME || '위플랫폼', reply = (env.MAIL_REPLY_TO || '').trim();
+  if (!via) throw new Error('메일 발송이 연결되지 않았습니다 — studio/worker 폴더에서 connect-mail.ps1 을 실행하세요 (Gmail 중계) 또는 BREVO_API_KEY · MAIL_FROM 설정');
+  if (via === 'brevo') {
+    const r = await fetch('https://api.brevo.com/v3/smtp/email', { method: 'POST', headers: { 'api-key': env.BREVO_API_KEY, 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ sender: { email: env.MAIL_FROM, name }, to: [{ email: to }], subject, textContent: text, ...(reply ? { replyTo: { email: reply } } : {}) }) });
+    const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error('메일 발송 실패(Brevo): ' + (j.message || r.status));
+    return { via, id: j.messageId || '' };
+  }
+  const user = String(env.GMAIL_USER).trim(), raw = buildMime({ from: user, fromName: name, to, replyTo: reply && reply !== user ? reply : '', subject, text });
+  const init = { method: 'POST', body: raw, headers: { Authorization: 'Bearer ' + String(env.MAIL_RELAY_SECRET).trim(), 'Content-Type': 'application/octet-stream',
+    'X-Smtp-Host': 'smtp.gmail.com', 'X-Smtp-Port': '465', 'X-Smtp-User': b64(user), 'X-Smtp-Pass': b64(String(env.GMAIL_APP_PASSWORD).replace(/\s+/g, '')), 'X-Mail-From': user, 'X-Rcpt-To': to } };
+  let r; try { r = env.RELAY ? await env.RELAY.fetch('https://relay/send', init) : await fetch(String(env.MAIL_RELAY_URL).trim().replace(/\/+$/, '') + '/send', init); }
+  catch (e) { throw new Error('메일 중계 서버에 연결하지 못했습니다: ' + e.message); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.ok) throw new Error('메일 발송 실패(Gmail): ' + (r.status === 401 ? '중계 비밀값이 맞지 않습니다 — connect-mail.ps1 을 다시 실행하세요' : /auth|535|534/i.test((j.stage || '') + ' ' + (j.code || '') + ' ' + (j.error || '')) ? 'Gmail 로그인 실패 — 앱 비밀번호를 확인하세요 (' + (j.error || r.status) + ')' : (j.error || r.status)));
+  return { via, id: '' };
+}
+
 export async function igSend(b, env) {
   const text = String(b.text || '').trim(); if (!text) throw new Error('보낼 내용이 없습니다');
   if (b.channel === 'email') {
-    if (!env.BREVO_API_KEY || !env.MAIL_FROM) throw new Error('메일 발송 키가 없습니다 (서버 비밀값 BREVO_API_KEY · MAIL_FROM)');
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(b.email || '')) throw new Error('이메일 주소가 올바르지 않습니다');
-    const r = await fetch('https://api.brevo.com/v3/smtp/email', { method: 'POST', headers: { 'api-key': env.BREVO_API_KEY, 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ sender: { email: env.MAIL_FROM, name: env.MAIL_FROM_NAME || '위플랫폼' }, to: [{ email: b.email }], subject: String(b.subject || '협업 제안드립니다').slice(0, 200), textContent: text, ...(env.MAIL_REPLY_TO ? { replyTo: { email: env.MAIL_REPLY_TO } } : {}) }) });
-    const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error('메일 발송 실패: ' + (j.message || r.status));
-    return { ok: true, channel: 'email', id: j.messageId || '' };
+    const to = String(b.email || '').trim();
+    if (!EMAIL_RE.test(to)) throw new Error('이메일 주소가 올바르지 않습니다');
+    const subject = String(b.subject || '협업 제안드립니다').replace(/[\r\n]+/g, ' ').slice(0, 200);
+    const r = await sendMail(env, to, subject, text);
+    return { ok: true, channel: 'email', via: r.via, id: r.id };
   }
   if (b.channel === 'dm') {
     const token = env.META_PAGE_TOKEN, pg = env.FB_PAGE_ID, v = env.META_API_VERSION || 'v21.0', user = String(b.username || '').replace(/^@/, '').toLowerCase();
@@ -164,7 +199,7 @@ export async function igSend(b, env) {
   }
   throw new Error('알 수 없는 발송 방식');
 }
-export const igCaps = env => ({ igmeta: metaOn(env), igdm: !!(env.META_PAGE_TOKEN && env.FB_PAGE_ID), mail: !!(env.BREVO_API_KEY && env.MAIL_FROM), naversearch: !!(env.NAVER_CLIENT_ID && env.NAVER_CLIENT_SECRET), igpublic: true });
+export const igCaps = env => ({ igmeta: metaOn(env), igdm: !!(env.META_PAGE_TOKEN && env.FB_PAGE_ID), mail: !!mailVia(env), mailVia: mailVia(env), naversearch: !!(env.NAVER_CLIENT_ID && env.NAVER_CLIENT_SECRET), igpublic: true });
 
 // ---------- 카테고리(업종)별 인스타그램 인플루언서 ----------
 // 후보 모으기: ① 인스타그램 해시태그 인기 게시물(Meta Graph API, 주 출처) ② 네이버 검색(선택, 업종 인플루언서 소개 글 속 계정)

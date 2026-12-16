@@ -22,3 +22,15 @@ crons = ["0 */6 * * *"]   # 6시간마다 최근 7일 광고 지표 갱신
 
 [observability]
 enabled = true
+
+# 이메일 발송 — 메일 사이트(sendmail.weplatform.kr)와 같은 Gmail 계정 · 같은 중계 Worker를 쓴다.
+# 비밀값(GMAIL_USER · GMAIL_APP_PASSWORD · MAIL_RELAY_SECRET)은 이 폴더에서 .\connect-mail.ps1 한 번 실행으로 넣는다.
+# BREVO_API_KEY 를 넣으면 Brevo(contact@weplatform.kr 발신)가 우선이다.
+[vars]
+MAIL_FROM = "contact@weplatform.kr"
+MAIL_FROM_NAME = "위플랫폼"
+MAIL_REPLY_TO = "contact@weplatform.kr"
+
+[[services]]
+binding = "RELAY"
+service = "weplatform-mail-relay"

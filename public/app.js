@@ -33,7 +33,7 @@ const NAV = [
   ['', '대시보드'], ['dash', '대시보드'],
   ['grp', '콘텐츠 제작'], ['img', '이미지 생성'], ['vid', '영상 생성'], ['lib', '라이브러리'],
   ['grp', '소셜미디어 관리'], ['cal', '캘린더·캠페인'], ['comp', '경쟁사 모니터링'],
-  ['grp', '인플루언서'], ['ifind', '인플루언서 발굴·등록'], ['icamp', '컨택·시딩 관리'],
+  ['grp', '인플루언서'], ['ifind', '인플루언서 발굴·등록'], ['icamp', '컨택 관리'],
   ['grp', '평판'], ['rep', '리뷰 모니터링'],
   ['grp', '관리', 'staff'], ['admin', '관리'],
 ].filter(x => x[0] !== '');
@@ -280,14 +280,14 @@ function sendTargets() { const tg = sub('sendT', 'wait'), R = SUB.sendRes || {};
 function sendPanel(t) {
   const caps = S.apis || {}, R = SUB.sendRes || {}, SEL = SUB.sendSel || {}, list = sendTargets();
   return `<div class="item" style="margin-top:10px"><div class="row"><b>발송 대상</b>${tabs('sendT', [['wait', '컨택 대기'], ['follow', '팔로업(컨택함·회신·협의중)'], ['all', '전체']], sub('sendT', 'wait'))}<span class="muted">${list.length}명</span></div>
-  <p class="note">이메일 발송: ${caps.mail ? '<span class="up">연동됨</span>' : '미연동 (서버 비밀값 BREVO_API_KEY · MAIL_FROM)'} · 인스타 DM API: ${caps.igdm ? '<span class="up">연동됨</span> — 상대가 먼저 메시지를 보낸 계정에만 24시간 안에 가능' : '미연동 (서버 비밀값 META_PAGE_TOKEN · FB_PAGE_ID)'} · DM 창 열기: 개인화 문구를 복사하고 그 계정의 인스타그램 DM 창을 열어 줍니다 (붙여넣고 전송).</p>
+  <p class="note">이메일 발송: ${caps.mail ? '<span class="up">연동됨</span> (' + (caps.mailVia === 'brevo' ? 'Brevo · contact@weplatform.kr' : 'Gmail · 답장은 contact@weplatform.kr') + ')' : '<span class="dn">미연동</span> — 관리자가 studio/worker 폴더에서 connect-mail.ps1 을 한 번 실행하면 바로 발송됩니다'} · 인스타 DM API: ${caps.igdm ? '<span class="up">연동됨</span> — 상대가 먼저 메시지를 보낸 계정에만 24시간 안에 가능' : '미연동 (서버 비밀값 META_PAGE_TOKEN · FB_PAGE_ID)'} · DM 창 열기: 개인화 문구를 복사하고 그 계정의 인스타그램 DM 창을 열어 줍니다 (붙여넣고 전송).</p>
   ${list.length ? table(['', '계정', '발송 방식', '보낼 내용 (미리보기)', '결과'], list.map(r => { const ch = sendCh(r), res = R[r.id]; return [
     `<input type="checkbox" data-act="sendsel" data-id="${r.id}" ${SEL[r.id] !== false ? 'checked' : ''}>`,
-    `<a target="_blank" rel="noopener" href="${esc(safeUrl(pUrl(r)))}">${pfTag(r.pf)} ${esc(atU(r.pf, r.u))}</a><br><small class="muted">${esc(r.status)}${r.email ? ' · ' + esc(r.email) : ''}</small>`,
+    `<a target="_blank" rel="noopener" href="${esc(safeUrl(pUrl(r)))}">${pfTag(r.pf)} ${esc(atU(r.pf, r.u))}</a><br><small class="muted">${esc(r.status)}${r.email ? ' · ' + esc(r.email) : ''}</small>${r.email ? '' : `<br><input data-act="semail" data-id="${r.id}" type="email" placeholder="이메일 입력 → 메일 발송 가능" style="width:190px;margin-top:4px">`}`,
     `<select data-act="sendch" data-id="${r.id}">${[['open', (!r.pf || r.pf === 'instagram' ? 'DM 창' : PFN[r.pf] + ' 프로필') + ' 열기 + 문구 복사'], ...(caps.igdm && (!r.pf || r.pf === 'instagram') ? [['dm', '인스타 DM (API)']] : []), ...(r.email && caps.mail ? [['email', '이메일 발송']] : [])].map(([v, l]) => `<option value="${v}" ${v === ch ? 'selected' : ''}>${l}</option>`).join('')}</select>${ch === 'open' ? ` <button class="btn sm" data-act="senddm" data-id="${r.id}">${!r.pf || r.pf === 'instagram' ? 'DM 열기' : '프로필 열기'}</button>` : ''}`,
     `<small>${ch === 'email' ? `<b>${esc(fillTpl(t.subject, r))}</b><br>` : ''}${esc(cut(fillTpl(ch === 'email' ? t.body : t.dm, r), 140))}</small>`,
     res ? `<span class="${res.ok ? 'up' : 'dn'}">${esc(res.msg)}</span>${res.open ? ` <button class="btn sm" data-act="sentok" data-id="${r.id}">보냄 처리</button>` : ''}` : '-']; })) : '<p class="muted">대상이 없습니다. 인플루언서 발굴·등록에서 후보를 「컨택 대기로」 보내세요.</p>'}
-  <div class="row" style="margin-top:8px"><button class="btn primary" data-act="sendrun" ${list.length ? '' : 'disabled'}>선택한 대상 발송</button><span class="muted">이메일·DM API는 바로 전송됩니다. 「DM 창 열기」 대상은 행의 「DM 열기」를 눌러 한 명씩 보내고 「보냄 처리」하세요.</span></div></div>`;
+  ${caps.mail ? `<div class="row" style="margin-top:8px"><input id="sendTestTo" type="email" placeholder="테스트로 받을 내 이메일" value="${esc(SUB.sendTestTo || '')}" style="width:220px"><button class="btn" data-act="sendtest">메일 테스트 발송</button><span class="muted">첫 대상 기준으로 채운 이메일 제목·본문을 내 메일로 먼저 받아봅니다</span></div>` : ''}<div class="row" style="margin-top:8px"><button class="btn primary" data-act="sendrun" ${list.length ? '' : 'disabled'}>선택한 대상 발송</button><span class="muted">이메일·DM API는 바로 전송됩니다. 「DM 창 열기」 대상은 행의 「DM 열기」를 눌러 한 명씩 보내고 「보냄 처리」하세요.</span></div></div>`;
 }
 function markSent(r, m) { if (['후보', '컨택 대기'].includes(r.status)) r.status = '컨택함'; r.next = ymd(new Date(today().getTime() + 3 * 864e5)); ilog(r, m); }
 
@@ -304,7 +304,7 @@ function vIcamp() {
     <textarea data-act="inote" data-id="${r.id}" placeholder="메모 (조건·회신 내용 등)" style="min-height:44px">${esc(r.note || '')}</textarea>
     ${(r.log || []).length ? `<details><summary class="muted">컨택 기록 ${r.log.length}건</summary>${r.log.slice().reverse().map(l => `<div class="note">${esc(l.t)} — ${esc(l.m)}</div>`).join('')}</details>` : ''}</div>`;
   };
-  return `<div class="card"><h3>컨택 · 시딩 관리 (CRM)</h3>
+  return `<div class="card"><h3>컨택 관리 (CRM)</h3>
   <div class="kpis">${IGSTATUS.slice(1).map(s => `<div class="kpi"><small>${s}</small><b>${cnt(s)}</b></div>`).join('')}</div></div>
   ${due.length ? `<div class="card bad-box"><h3>오늘 팔로업 (${due.length})</h3>${due.map(r => `<div class="row"><b>@${esc(r.u)}</b><span>${esc(r.status)} · 예정 ${r.next}</span><button class="btn sm" data-act="ifollow" data-id="${r.id}">팔로업 완료(3일 후 재알림)</button></div>`).join('')}</div>` : ''}
   <div class="card"><div class="row">${tabs('ist', IGSTATUS.slice(1).map(s => [s, `${s} (${cnt(s)})`]), st)}</div><div class="list" style="margin-top:10px">${list.map(card).join('') || '<p class="muted">해당 상태의 계정이 없습니다. 발굴 화면에서 “컨택 대기로”를 눌러 보내세요.</p>'}</div></div>
@@ -467,7 +467,7 @@ const ACT = {
   adsync: async e => { e.disabled = true; toast('수집 중… (잠시 걸릴 수 있습니다)'); try { const r = await api('ads/sync', { method: 'POST', body: { days: 90 } }); if (r.busy) toast('이미 수집 중입니다'); else toast(r.results.length ? '수집 완료: ' + r.results.map(x => x.tag + (x.ok ? ' ' + x.rows + '행' : ' 실패')).join(', ') : '수집할 계정이 없습니다 (계정 ID · 서버 키 확인)'); await reloadAds(); } catch (er) { toast('수집 실패: ' + er.message); } render(); },
   ifield: e => { const r = S.influencers.find(x => x.id === e.dataset.id), f = e.dataset.f; if (!r) return; r[f] = f === 'er' ? (+e.value || 0) / 100 : ['followers', 'posts30'].includes(f) ? +e.value || 0 : e.value.trim(); save(); render(); },
   idel: e => { if (!confirm('이 후보를 삭제할까요?')) return; S.influencers = S.influencers.filter(x => x.id !== e.dataset.id); save(); render(); },
-  iqueue: e => { const r = S.influencers.find(x => x.id === e.dataset.id); r.status = '컨택 대기'; r.goal ||= sub('ig', '리뷰'); ilog(r, '컨택 대기로 이동'); save(); toast('컨택·시딩 관리로 이동'); render(); },
+  iqueue: e => { const r = S.influencers.find(x => x.id === e.dataset.id); r.status = '컨택 대기'; r.goal ||= sub('ig', '리뷰'); ilog(r, '컨택 대기로 이동'); save(); toast('컨택 관리로 이동'); render(); },
   ireen: async e => { const r = S.influencers.find(x => x.id === e.dataset.id); toast('분석 중…'); await enrich([r]); save(); render(); },
   ist: e => { const r = S.influencers.find(x => x.id === e.dataset.id); r.status = e.value; ilog(r, '상태 → ' + e.value); if (['컨택함', '회신 받음', '협의중'].includes(e.value) && !r.next) r.next = ymd(new Date(today().getTime() + 3 * 864e5)); save(); render(); },
   igoal: e => { S.influencers.find(x => x.id === e.dataset.id).goal = e.value; save(); render(); },
@@ -502,6 +502,8 @@ const ACT = {
   icatreset: () => { if (!confirm('업종 목록을 기본값(20개)으로 되돌릴까요? 수집한 인플루언서 목록은 유지됩니다.')) return; S.icats = DEFAULT_ICATS.map(c => ({ ...c, tags: [...c.tags] })); save(); render(); },
   sendtoggle: () => { SUB.sendOpen = !SUB.sendOpen; render(); },
   sendsel: e => { (SUB.sendSel ||= {})[e.dataset.id] = e.checked; },
+  semail: e => { const r = S.influencers.find(x => x.id === e.dataset.id), v = e.value.trim(); if (!r || !v) return; if (!/^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/.test(v)) return toast('이메일 주소 형식을 확인하세요'); r.email = v; ilog(r, '이메일 등록 (' + v + ')'); if ((S.apis || {}).mail) (SUB.sendCh ||= {})[r.id] = 'email'; save(); render(); toast('이메일을 저장했습니다'); },
+  sendtest: async e => { const to = (document.getElementById('sendTestTo') || {}).value?.trim() || ''; SUB.sendTestTo = to; if (!/^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/.test(to)) return toast('테스트로 받을 이메일을 입력하세요'); const t = tpl(), r = sendTargets()[0] || { u: 'influencer', name: '인플루언서', b: S.sel, goal: '리뷰' }; e.disabled = true; try { const j = await api('ig/send', { method: 'POST', body: { channel: 'email', email: to, subject: '[테스트] ' + fillTpl(t.subject, r), text: fillTpl(t.body, r) } }); toast('테스트 메일을 보냈습니다 (' + (j.via === 'brevo' ? 'Brevo' : 'Gmail') + ') → ' + to + ' 받은편지함을 확인하세요'); } catch (er) { toast(er.message); } e.disabled = false; },
   sendch: e => { (SUB.sendCh ||= {})[e.dataset.id] = e.value; render(); },
   senddm: e => { const r = S.influencers.find(x => x.id === e.dataset.id); if (!r) return; const text = fillTpl(tpl().dm, r); window.open(!r.pf || r.pf === 'instagram' ? 'https://ig.me/m/' + encodeURIComponent(r.u) : pUrl(r), '_blank', 'noopener'); navigator.clipboard?.writeText(text).catch(() => { }); (SUB.sendRes ||= {})[r.id] = { ok: true, open: true, msg: '문구 복사됨 · ' + (!r.pf || r.pf === 'instagram' ? 'DM 창' : PFN[r.pf] + ' 프로필') + ' 열림 → 메시지/이메일로 붙여넣고 전송' }; ilog(r, 'DM 창 열기 (문구 복사)'); save(); render(); },
   sentok: e => { const r = S.influencers.find(x => x.id === e.dataset.id); if (!r) return; markSent(r, 'DM 발송 (직접)'); (SUB.sendRes ||= {})[r.id] = { ok: true, msg: '발송 완료 처리 · 3일 후 팔로업' }; save(); render(); },
