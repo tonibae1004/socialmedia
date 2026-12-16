@@ -201,14 +201,14 @@ export async function igSend(b, env) {
 }
 export const igCaps = env => ({ igmeta: metaOn(env), igdm: !!(env.META_PAGE_TOKEN && env.FB_PAGE_ID), mail: !!mailVia(env), mailVia: mailVia(env), naversearch: !!(env.NAVER_CLIENT_ID && env.NAVER_CLIENT_SECRET), igpublic: true });
 
-// ---------- 카테고리(업종)별 인스타그램 인플루언서 ----------
+// ---------- 주제 카테고리별 인스타그램 인플루언서 ----------
 // 후보 모으기: ① 인스타그램 해시태그 인기 게시물(Meta Graph API, 주 출처) ② 네이버 검색(선택, 업종 인플루언서 소개 글 속 계정)
 // → 계정 확인: 비즈니스·크리에이터 계정은 Business Discovery(공식), 그 외는 공개 프로필 → 팔로워순
 // Worker 하위 요청 한도(50) 안에서 동작하도록 한 번에 확인할 양을 나누고, 남은 후보는 queue로 돌려준다.
 const NOT_HANDLE = new Set(['gmail.com', 'naver.com', 'instagram', 'insta', 'naver', 'gmail', 'daum.net', 'hanmail.net', 'kakao.com']);
 export async function igCategory(b, env) {
   const cat = String(b.cat || '').trim(), tags = (b.tags || []).map(t => String(t).replace(/^#/, '').replace(/\s+/g, '')).filter(Boolean).slice(0, 2), skip = new Set((b.skip || []).map(x => String(x).toLowerCase())), tagIds = { ...(b.tagIds || {}) };
-  if (!cat) throw new Error('업종을 고르세요');
+  if (!cat) throw new Error('카테고리를 고르세요');
   const score = new Map(), used = [], notes = [], usedTags = []; let calls = 0;
   const bump = (k, w) => { k = k.replace(/[?#].*$/, ''); score.set(k, (score.get(k) || 0) + w); };
   if (metaOn(env)) for (const t of tags) {

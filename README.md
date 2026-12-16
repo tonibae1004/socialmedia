@@ -58,7 +58,7 @@ node studio/server.js
 
 ## 인플루언서 발굴·등록 · 컨택 발송 (`studio/worker/sns.mjs` · `ig.mjs`)
 
-- **업종별 인스타그램 인플루언서 (팔로워순)**: 업종(관리 › 인플루언서 업종, 기본 20개)의 해시태그로 **인스타그램 해시태그 인기 게시물**(Meta Graph API `ig_hashtag_search` · `top_media`)을 가져와 게시물 작성자를 공식 oEmbed(`instagram_oembed`)로 확인하고, 팔로워·게시물·최근 게시물 반응은 Business Discovery로 확인해 팔로워순으로 보여 줍니다 (`POST /api/ig/category`). 결과는 업종별로 저장(`idb`)되어 「더 찾기」마다 쌓이고, 해시태그 ID와 최근 7일 사용 해시태그(인스타그램 한도 7일 30개)는 `htag`에 저장해 같은 해시태그는 다시 세지 않습니다. 연동 확인: 관리 › API 연동 › 「연동 확인」(`GET /api/ig/metacheck`).
+- **주제 카테고리별 인스타그램 인플루언서 (팔로워순)**: 카테고리(관리 › 인플루언서 카테고리, 기본 10개 — 뷰티·스킨케어 · 패션·잡화 · 라이프스타일·인테리어 · 푸드·맛집·카페 · 육아·패밀리 · 헬스·웰니스·러닝 · 여행·액티비티 · 테크·가전·리뷰 · 재테크·커리어·자기계발 · 반려동물·컬처, 카테고리마다 설명·해시태그 편집 가능)의 해시태그로 **인스타그램 해시태그 인기 게시물**(Meta Graph API `ig_hashtag_search` · `top_media`)을 가져와 게시물 작성자를 공식 oEmbed(`instagram_oembed`)로 확인하고, 팔로워·게시물·최근 게시물 반응은 Business Discovery로 확인해 팔로워순으로 보여 줍니다 (`POST /api/ig/category`). 결과는 카테고리별로 저장(`idb`)되어 「더 찾기」마다 쌓이고, 해시태그 ID와 최근 7일 사용 해시태그(인스타그램 한도 7일 30개)는 `htag`에 저장해 같은 해시태그는 다시 세지 않습니다. 연동 확인: 관리 › API 연동 › 「연동 확인」(`GET /api/ig/metacheck`).
 - **주의**: 인스타그램은 Cloudflare 서버의 공개 페이지 요청에 429(요청 제한)로 응답합니다. 그래서 운영(Worker)에서는 공개 페이지 대신 공식 API(Business Discovery · oEmbed)로만 계정을 확인하며, 비즈니스·크리에이터 계정만 팔로워 확인이 됩니다 (개인 계정은 확인 불가로 제외).
 - **링크로 계정 찾기**: 5개 채널의 게시물·영상·프로필 링크를 붙여넣으면 키 없이 바로 실제 계정 정보를 가져옵니다 (`POST /api/sns/resolve`, 작성자 자동 확인).
 - **발송** (컨택 관리 › 메시지 보내기 오른쪽 위 「발송」): 이메일은 실제로 발송됩니다 — BREVO_API_KEY 가 있으면 Brevo(contact@weplatform.kr), 없으면 메일 사이트와 같은 Gmail 계정으로 중계 Worker(weplatform-mail-relay, 서비스 바인딩)를 거쳐 SMTP 발송하고 답장 주소는 contact@weplatform.kr 입니다. 이메일이 없는 계정은 발송 표에서 바로 입력할 수 있고, 「메일 테스트 발송」으로 내 메일에 먼저 받아볼 수 있습니다. 인스타 DM은 Messenger Platform for Instagram API로 발송하지만, 인스타그램 정책상 API DM은 상대가 먼저 메시지를 보낸 계정에 24시간 안에만 가능하고 일반 계정에 보내려면 앱 검수(instagram_manage_messages 고급 액세스)가 필요합니다. 그래서 처음 연락하는 계정은 「DM 열기」(개인화 문구 복사 + ig.me DM 창) 후 「보냄 처리」합니다. 발송하면 상태가 컨택함으로 바뀌고 3일 뒤 팔로업 예정일이 잡힙니다.
@@ -69,7 +69,7 @@ node studio/server.js
 | 검색어 검색 — 유튜브 (구독자·조회수 정확) | `YOUTUBE_API_KEY` (Google Cloud, 무료 할당량) |
 | 검색어 검색 — X | `X_BEARER_TOKEN` (X API 유료 요금제) |
 | 검색어 검색 — 스레드 | `THREADS_ACCESS_TOKEN` (threads_keyword_search · threads_profile_discovery) |
-| 업종별 인플루언서 — 게시물 작성자 확인 | `META_OEMBED_TOKEN` (선택, `앱ID\|클라이언트 토큰`. oEmbed Read 기능) |
+| 카테고리별 인플루언서 — 게시물 작성자 확인 | `META_OEMBED_TOKEN` (선택, `앱ID\|클라이언트 토큰`. oEmbed Read 기능) |
 | 검색어 검색 — 인스타 해시태그 | `META_ACCESS_TOKEN` · `IG_USER_ID` |
 | 이메일 발송 | Gmail 중계: `GMAIL_USER` · `GMAIL_APP_PASSWORD` · `MAIL_RELAY_SECRET` — `studio/worker` 에서 `.\connect-mail.ps1` 실행 시 메일 사이트 .env 에서 옮겨 넣음 (발신자 이름·답장 주소는 wrangler.toml [vars]). 또는 `BREVO_API_KEY` (+ `MAIL_FROM`) — 있으면 우선 |
 | 인스타 DM API | `META_PAGE_TOKEN` · `FB_PAGE_ID` (권한 `instagram_manage_messages`) |
