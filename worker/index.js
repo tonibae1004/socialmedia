@@ -1,4 +1,5 @@
 // 위플랫폼 스튜디오 — Cloudflare Workers 백엔드 (무료 플랜). 정적 화면은 assets, /api/* 는 이 Worker.
+import { collect } from './rep.mjs';
 // 저장소: Workers KV (STUDIO). 광고 데이터는 브랜드·매체별 조각으로 저장해 무료 플랜 CPU 제한(10ms) 안에서 문자열 그대로 합쳐 응답한다.
 
 const DEFAULT_STATE = {
@@ -6,9 +7,9 @@ const DEFAULT_STATE = {
     { id: 'bo', name: 'Bang & Olufsen (B&O)', kw: ['뱅앤올룹슨', '베오플레이', '프리미엄 스피커'] },
     { id: 'bw', name: 'Bowers & Wilkins', kw: ['바워스앤윌킨스', '헤드폰 추천', '하이파이 스피커'] },
   ],
-  platforms: {}, adAccounts: {}, influencers: [], tpl: null, competitors: [], lib: [], events: [], kwHist: [], camps: [], ugc: {}, social: {}, thr: 2, assignees: ['김담당', '이담당', '박담당'], noti: [], inboxState: {},
+  platforms: {}, adAccounts: {}, influencers: [], tpl: null, competitors: [], lib: [], events: [], kwHist: [], camps: [], ugc: {}, social: {}, thr: 2, assignees: ['김담당', '이담당', '박담당'], noti: [], inboxState: {}, rep: [],
 };
-const STAFF_KEYS = Object.keys(DEFAULT_STATE), CLIENT_KEYS = ['influencers', 'tpl', 'lib', 'events', 'camps', 'ugc', 'noti', 'inboxState', 'kwHist'];
+const STAFF_KEYS = Object.keys(DEFAULT_STATE), CLIENT_KEYS = ['influencers', 'tpl', 'lib', 'events', 'camps', 'ugc', 'noti', 'inboxState', 'kwHist', 'rep'];
 // 기본 계정: PBKDF2-SHA256(100k) 해시만 보관. 비밀번호를 바꾸려면 secret STUDIO_PW_WEPLATFORM01 / STUDIO_PW_BOBW01 설정 (설정되면 그 값 사용)
 const USERS = {
   weplatform01: { role: 'staff', name: '위플랫폼 직원', env: 'STUDIO_PW_WEPLATFORM01', salt: 'f20aedfece97f03e3be4f3584d42947f', hash: '9e35690c6a2a98b179c744ebd04dddc6239611dc5c62ca29d2ea64438e1133ee' },
@@ -42,7 +43,7 @@ async function sessionUser(req, env) {
 const pub = u => ({ id: u.id, role: u.role, name: u.name, brands: u.brands || null });
 
 async function getState(env) { return { ...JSON.parse(JSON.stringify(DEFAULT_STATE)), ...(await env.STUDIO.get('state', 'json') || {}) }; }
-const viewFor = (st, u) => u.role === 'staff' ? st : { ...st, adAccounts: {}, influencers: (st.influencers || []).filter(r => u.brands.includes(r.b)), brands: st.brands.filter(b => u.brands.includes(b.id)), competitors: [], platforms: Object.fromEntries(Object.entries(st.platforms).filter(([k]) => u.brands.includes(k))) };
+const viewFor = (st, u) => u.role === 'staff' ? st : { ...st, adAccounts: {}, influencers: (st.influencers || []).filter(r => u.brands.includes(r.b)), rep: (st.rep || []).filter(r => u.brands.includes(r.b)), brands: st.brands.filter(b => u.brands.includes(b.id)), competitors: [], platforms: Object.fromEntries(Object.entries(st.platforms).filter(([k]) => u.brands.includes(k))) };
 
 // ---------- 매체 수집기 ----------
 const COL = {
@@ -147,6 +148,7 @@ async function handle(req, env) {
     if (k === 'competitors' && b.value.length > 10) return json({ error: '경쟁사는 최대 10개' }, 400);
     const st = await env.STUDIO.get('state', 'json') || {};
     if (k === 'influencers' && !staff) b.value = (st.influencers || []).filter(r => !u.brands.includes(r.b)).concat((b.value || []).filter(r => u.brands.includes(r.b))); // 고객사는 자기 브랜드 후보만 수정
+    if (k === 'rep' && !staff) b.value = (st.rep || []).filter(r => !u.brands.includes(r.b)).concat((b.value || []).filter(r => u.brands.includes(r.b))); // 고객사는 자기 브랜드 평판만 수정
     st[k] = b.value; await env.STUDIO.put('state', JSON.stringify(st)); return json({ ok: true });
   }
   if (path === 'integrations') return json({ naver: COL.naver.ok(env), google: COL.google.ok(env), meta: COL.meta.ok(env), ga4: !!env.GA4_PROPERTY_ID, instagram: !!(env.META_ACCESS_TOKEN && env.IG_USER_ID), higgs: !!env.HIGGSFIELD_API_KEY, slack: !!env.SLACK_WEBHOOK_URL, kakao: !!env.KAKAO_ALIMTALK_KEY });
@@ -187,6 +189,12 @@ async function handle(req, env) {
       if (!r2.ok) return json({ error: (j2.error && j2.error.message) || r2.status }, 502);
       return json({ rows: (j2.data || []).map(x => ({ url: x.permalink, likes: x.like_count || 0, comments: x.comments_count || 0, cap: (x.caption || '').slice(0, 140), at: x.timestamp })) });
     } catch (e) { return json({ error: e.message }, 502); }
+  }
+  // ---------- 평판·리뷰: 링크 실데이터 수집 + 감성 분석 (요청당 최대 5개 — 무료 플랜 하위 요청 50개 제한) ----------
+  if (path === 'rep/collect' && m === 'POST') {
+    const { urls } = await req.json().catch(() => ({})), list = [...new Set((urls || []).map(x => String(x).trim()).filter(Boolean))].slice(0, 5);
+    if (!list.length) return json({ error: 'urls required' }, 400);
+    return json({ rows: await Promise.all(list.map(x => collect(x, env).then(r => ({ ok: true, ...r }), e => ({ ok: false, input: x, error: e.message })))) });
   }
   if (path === 'keywords') {
     const q = (url.searchParams.get('q') || '').trim().replace(/\s+/g, ''); if (!q) return json({ error: 'q required' }, 400);

@@ -38,11 +38,25 @@ node studio/server.js
 
 ## API
 
-`POST /api/login` · `POST /api/logout` · `GET /api/me` · `GET /api/state` · `PUT /api/state/:key` · `GET /api/integrations` · `GET /api/keywords?q=` · `POST /api/notify` · `POST /api/generate/:kind`
+`POST /api/rep/collect` (링크 최대 5개 → 원문·댓글 수집 + 감성 분석) · `POST /api/login` · `POST /api/logout` · `GET /api/me` · `GET /api/state` · `PUT /api/state/:key` · `GET /api/integrations` · `GET /api/keywords?q=` · `POST /api/notify` · `POST /api/generate/:kind`
 
-고객사 계정은 자기 브랜드 데이터만 받고, `lib/events/camps/ugc/noti/inboxState/kwHist` 키만 저장할 수 있습니다.
+고객사 계정은 자기 브랜드 데이터만 받고, `lib/events/camps/ugc/noti/inboxState/kwHist/rep` 키만 저장할 수 있습니다.
+
+## 평판·리뷰 실데이터 수집 (`studio/worker/rep.mjs`, Worker·Node 공용)
+
+평판 › 리뷰·브랜드 평판에 링크를 붙여넣으면 서버가 원문을 직접 가져와 긍정·부정·중립을 판정하고, 평판 지표·30일 추이·부정 경보·원문 목록과 대시보드 ③ 키워드 분석에 반영합니다. 각 언급을 누르면 원문 링크가 새 탭으로 열립니다.
+
+| 링크 | 가져오는 데이터 |
+| --- | --- |
+| 네이버 블로그 (`blog.naver.com/아이디/글번호`, 모바일·PostView·naver.me 포함) | 제목·작성자·작성일·본문 + 댓글(최대 300) |
+| 네이버 카페 (`cafe.naver.com/카페/글번호`, `f-e/cafes/…`) | 공개 글: 제목·작성자·본문·조회수 + 댓글. 회원 전용 글은 수집 불가로 표시(언급 통계 제외) |
+| 네이버 쇼핑라이브 (`view.shoppinglive.naver.com/lives·replays/번호`) | 방송 제목·진행자·상품 + 채팅/댓글(최대 300) |
+| 인스타그램 게시물·프로필 | 공개 미리보기(캡션·좋아요·댓글 수). 우리 비즈니스 계정 게시물은 `META_ACCESS_TOKEN`·`IG_USER_ID` 설정 시 Graph API로 캡션·댓글 |
+| 그 밖의 웹페이지 | 제목·OG 설명·본문 |
+
+감성 판정은 한국어 감성 사전 + 부정어(`안 좋아`, `좋지 않`, `나쁘지 않`)·역접(`~지만`, `~는데` 뒤 절 가중) 규칙이며, 외부 패키지 없이 동작합니다.
 
 ## 알려진 한계
 
 - 콘텐츠·일정 등 일부 데이터는 아직 브랜드별로 분리 저장되지 않아 고객사 저장이 전체 값을 덮어씁니다.
-- 광고 지표·리뷰·UGC·인플루언서·경쟁사 소재는 아직 샘플 데이터입니다.
+- 광고 지표·UGC·경쟁사 소재는 아직 샘플 데이터입니다. 리뷰·브랜드 평판은 수집한 링크의 실데이터를 쓰고, 수집 전에는 대시보드 키워드 분석에 샘플 표시가 붙습니다.

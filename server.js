@@ -36,10 +36,10 @@ const DEFAULT_STATE = {
     { id: 'bo', name: 'Bang & Olufsen (B&O)', kw: ['뱅앤올룹슨', '베오플레이', '프리미엄 스피커'] },
     { id: 'bw', name: 'Bowers & Wilkins', kw: ['바워스앤윌킨스', '헤드폰 추천', '하이파이 스피커'] },
   ],
-  platforms: {}, adAccounts: {}, influencers: [], tpl: null, competitors: [], lib: [], events: [], kwHist: [], camps: [], ugc: {}, social: {}, thr: 2, assignees: ['김담당', '이담당', '박담당'], noti: [], inboxState: {},
+  platforms: {}, adAccounts: {}, influencers: [], tpl: null, competitors: [], lib: [], events: [], kwHist: [], camps: [], ugc: {}, social: {}, thr: 2, assignees: ['김담당', '이담당', '박담당'], noti: [], inboxState: {}, rep: [],
 };
 const STAFF_KEYS = Object.keys(DEFAULT_STATE);
-const CLIENT_KEYS = ['influencers', 'tpl', 'lib', 'events', 'camps', 'ugc', 'noti', 'inboxState', 'kwHist']; // 고객사가 쓸 수 있는 키
+const CLIENT_KEYS = ['influencers', 'tpl', 'lib', 'events', 'camps', 'ugc', 'noti', 'inboxState', 'kwHist', 'rep']; // 고객사가 쓸 수 있는 키
 let state = (() => { try { return { ...DEFAULT_STATE, ...JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')) }; } catch { return JSON.parse(JSON.stringify(DEFAULT_STATE)); } })();
 const remote = () => global.__studioRemote && global.__studioRemote.ok ? global.__studioRemote : null;
 const rTimers = {};
@@ -54,7 +54,7 @@ function persist() {
     try { fs.mkdirSync(path.dirname(DATA_FILE), { recursive: true }); const tmp = DATA_FILE + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(state)); fs.renameSync(tmp, DATA_FILE); remoteSave('state', DATA_FILE); } catch (e) { console.error('[studio] 저장 실패', e.message); }
   }, 200);
 }
-const viewFor = (u) => u.role === 'staff' ? state : { ...state, brands: state.brands.filter(b => u.brands.includes(b.id)), adAccounts: {}, competitors: [], platforms: Object.fromEntries(Object.entries(state.platforms).filter(([k]) => u.brands.includes(k))) };
+const viewFor = (u) => u.role === 'staff' ? state : { ...state, brands: state.brands.filter(b => u.brands.includes(b.id)), rep: (state.rep || []).filter(r => u.brands.includes(r.b)), adAccounts: {}, competitors: [], platforms: Object.fromEntries(Object.entries(state.platforms).filter(([k]) => u.brands.includes(k))) };
 
 // ---------- 앱 ----------
 const app = express();
@@ -86,7 +86,17 @@ app.put('/api/state/:key', auth, (req, res) => {
   if (!STAFF_KEYS.includes(k) || (u.role === 'client' && !CLIENT_KEYS.includes(k))) return res.status(403).json({ error: 'forbidden key' });
   if (!('value' in (req.body || {}))) return res.status(400).json({ error: 'value required' });
   if (k === 'competitors' && req.body.value.length > 10) return res.status(400).json({ error: '경쟁사는 최대 10개' });
+  if (k === 'rep' && u.role === 'client') req.body.value = (state.rep || []).filter(r => !u.brands.includes(r.b)).concat((req.body.value || []).filter(r => u.brands.includes(r.b)));
   state[k] = req.body.value; persist(); res.json({ ok: true });
+});
+
+// ---------- 평판·리뷰: 링크 실데이터 수집 + 감성 분석 (Worker와 같은 모듈 사용) ----------
+const repMod = import('./worker/rep.mjs');
+app.post('/api/rep/collect', auth, async (req, res) => {
+  const list = [...new Set(((req.body || {}).urls || []).map(x => String(x).trim()).filter(Boolean))].slice(0, 5);
+  if (!list.length) return res.status(400).json({ error: 'urls required' });
+  const { collect } = await repMod;
+  res.json({ rows: await Promise.all(list.map(x => collect(x, process.env).then(r => ({ ok: true, ...r }), e => ({ ok: false, input: x, error: e.message })))) });
 });
 
 // ---------- 외부 API 어댑터 ----------
