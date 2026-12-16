@@ -40,7 +40,7 @@ node studio/server.js
 
 `GET /api/ig/discover?q=` (검색어 → 실제 인스타그램 계정) · `POST /api/ig/resolve` (링크·핸들 → 계정 정보) · `POST /api/ig/send` (이메일·인스타 DM 발송, 직원만) · `POST /api/rep/collect` (링크 최대 5개 → 원문·댓글 수집 + 감성 분석) · `POST /api/login` · `POST /api/logout` · `GET /api/me` · `GET /api/state` · `PUT /api/state/:key` · `GET /api/integrations` · `GET /api/keywords?q=` · `POST /api/notify` · `POST /api/generate/:kind`
 
-고객사 계정은 자기 브랜드 데이터만 받고, `lib/events/camps/ugc/noti/inboxState/kwHist/rep` 키만 저장할 수 있습니다.
+고객사 계정은 자기 브랜드 데이터만 받고, `lib/events/camps/ugc/noti/inboxState/kwHist/rep/idb/htag/influencers` 키와 **관리 화면의 모니터링 설정**(SNS 채널 링크 `platforms`, 핵심 키워드 `brands[].kw`, 경쟁사 `competitors`)을 저장할 수 있습니다. 모니터링 설정은 서버가 자기 브랜드 몫만 바꾸고 다른 브랜드·직원 설정은 그대로 둡니다 (브랜드 이름 변경·추가 불가, 고객사 경쟁사는 브랜드별 최대 10개). API 연동·광고 계정·카테고리·Meta 토큰은 직원만 설정합니다.
 
 ## 평판·리뷰 실데이터 수집 (`studio/worker/rep.mjs`, Worker·Node 공용)
 
@@ -70,7 +70,7 @@ node studio/server.js
 | 검색어 검색 — X | `X_BEARER_TOKEN` (X API 유료 요금제) |
 | 검색어 검색 — 스레드 | `THREADS_ACCESS_TOKEN` (threads_keyword_search · threads_profile_discovery) |
 | 카테고리별 인플루언서 — 게시물 작성자 확인 | `META_OEMBED_TOKEN` (선택, `앱ID\|클라이언트 토큰`. oEmbed Read 기능) |
-| 검색어 검색 — 인스타 해시태그 | `META_ACCESS_TOKEN` · `IG_USER_ID` |
+| 카테고리별 인플루언서 — 인스타 해시태그 | `META_ACCESS_TOKEN` · `IG_USER_ID` — 또는 관리 › API 연동 › 인스타그램 해시태그 API에 토큰을 붙여넣고 「저장하고 연동 확인」 (직원 계정만, 확인을 통과해야 KV `cfg:meta`에 저장, 화면으로는 다시 내보내지 않음, 서버 비밀값보다 우선, 계정 ID는 비우면 자동 탐색) |
 | 이메일 발송 | Gmail 중계: `GMAIL_USER` · `GMAIL_APP_PASSWORD` · `MAIL_RELAY_SECRET` — `studio/worker` 에서 `.\connect-mail.ps1` 실행 시 메일 사이트 .env 에서 옮겨 넣음 (발신자 이름·답장 주소는 wrangler.toml [vars]). 또는 `BREVO_API_KEY` (+ `MAIL_FROM`) — 있으면 우선 |
 | 인스타 DM API | `META_PAGE_TOKEN` · `FB_PAGE_ID` (권한 `instagram_manage_messages`) |
 

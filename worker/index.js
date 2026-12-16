@@ -1,6 +1,6 @@
 // 위플랫폼 스튜디오 — Cloudflare Workers 백엔드 (무료 플랜). 정적 화면은 assets, /api/* 는 이 Worker.
 import { collect } from './rep.mjs';
-import { igResolve, igDiscover, igSend, igCaps, igCategory, metaCheck } from './ig.mjs';
+import { igResolve, igDiscover, igSend, igCaps, igCategory, metaCheck, metaVerify } from './ig.mjs';
 import { snsResolve, snsDiscover, snsCaps } from './sns.mjs';
 // 저장소: Workers KV (STUDIO). 광고 데이터는 브랜드·매체별 조각으로 저장해 무료 플랜 CPU 제한(10ms) 안에서 문자열 그대로 합쳐 응답한다.
 
@@ -11,7 +11,7 @@ const DEFAULT_STATE = {
   ],
   platforms: {}, adAccounts: {}, influencers: [], tpl: null, competitors: [], lib: [], events: [], kwHist: [], camps: [], ugc: {}, social: {}, thr: 2, assignees: ['김담당', '이담당', '박담당'], noti: [], inboxState: {}, rep: [], icats: [], idb: {}, htag: {},
 };
-const STAFF_KEYS = Object.keys(DEFAULT_STATE), CLIENT_KEYS = ['influencers', 'tpl', 'lib', 'events', 'camps', 'ugc', 'noti', 'inboxState', 'kwHist', 'rep', 'idb', 'htag'];
+const STAFF_KEYS = Object.keys(DEFAULT_STATE), CLIENT_KEYS = ['influencers', 'tpl', 'lib', 'events', 'camps', 'ugc', 'noti', 'inboxState', 'kwHist', 'rep', 'idb', 'htag', 'platforms', 'brands', 'competitors'];
 // 기본 계정: PBKDF2-SHA256(100k) 해시만 보관. 비밀번호를 바꾸려면 secret STUDIO_PW_WEPLATFORM01 / STUDIO_PW_BOBW01 설정 (설정되면 그 값 사용)
 const USERS = {
   weplatform01: { role: 'staff', name: '위플랫폼 직원', env: 'STUDIO_PW_WEPLATFORM01', salt: 'f20aedfece97f03e3be4f3584d42947f', hash: '9e35690c6a2a98b179c744ebd04dddc6239611dc5c62ca29d2ea64438e1133ee' },
@@ -45,7 +45,21 @@ async function sessionUser(req, env) {
 const pub = u => ({ id: u.id, role: u.role, name: u.name, brands: u.brands || null });
 
 async function getState(env) { return { ...JSON.parse(JSON.stringify(DEFAULT_STATE)), ...(await env.STUDIO.get('state', 'json') || {}) }; }
-const viewFor = (st, u) => u.role === 'staff' ? st : { ...st, adAccounts: {}, influencers: (st.influencers || []).filter(r => u.brands.includes(r.b)), rep: (st.rep || []).filter(r => u.brands.includes(r.b)), brands: st.brands.filter(b => u.brands.includes(b.id)), competitors: [], platforms: Object.fromEntries(Object.entries(st.platforms).filter(([k]) => u.brands.includes(k))) };
+const viewFor = (st, u) => u.role === 'staff' ? st : { ...st, adAccounts: {}, influencers: (st.influencers || []).filter(r => u.brands.includes(r.b)), rep: (st.rep || []).filter(r => u.brands.includes(r.b)), brands: st.brands.filter(b => u.brands.includes(b.id)), competitors: (st.competitors || []).filter(c => u.brands.includes(c.b)), platforms: Object.fromEntries(Object.entries(st.platforms || {}).filter(([k]) => u.brands.includes(k))) };
+// 고객사 저장 범위: 자기 브랜드 몫만 바꾸고 나머지는 그대로 둔다
+const ownB = (u, id) => (u.brands || []).includes(id);
+function clientMerge(k, v, st, u) {
+  if (k === 'influencers' || k === 'rep') return (st[k] || []).filter(r => !ownB(u, r.b)).concat((Array.isArray(v) ? v : []).filter(r => r && ownB(u, r.b)));
+  if (k === 'platforms') { const out = { ...(st.platforms || {}) };
+    for (const id of u.brands) { const p = (v || {})[id]; if (p && typeof p === 'object') out[id] = Object.fromEntries(Object.entries(p).filter(([, x]) => typeof x === 'string').slice(0, 30).map(([q, x]) => [String(q).slice(0, 40), x.trim().slice(0, 500)])); }
+    return out; }
+  if (k === 'brands') { const mine = new Map((Array.isArray(v) ? v : []).filter(b => b && ownB(u, b.id)).map(b => [b.id, b]));
+    return (st.brands || DEFAULT_STATE.brands).map(b => mine.has(b.id) ? { ...b, kw: (mine.get(b.id).kw || []).filter(x => typeof x === 'string').map(x => x.trim().slice(0, 50)).filter((x, i, a) => x && a.indexOf(x) === i).slice(0, 30) } : b); }
+  if (k === 'competitors') return (st.competitors || []).filter(c => !ownB(u, c.b)).concat((Array.isArray(v) ? v : []).filter(c => c && ownB(u, c.b)).map(c => ({ name: String(c.name || '').slice(0, 60), url: String(c.url || '').slice(0, 500), b: c.b })));
+  return v;
+}
+const compOver = list => { const n = {}; for (const c of list || []) n[c.b || ''] = (n[c.b || ''] || 0) + 1; return Object.values(n).some(x => x > 10); };
+
 
 // ---------- 매체 수집기 ----------
 const COL = {
@@ -127,6 +141,13 @@ async function syncAds(env, days) {
 }
 
 // ---------- 요청 처리 ----------
+// 관리 화면에서 넣은 Meta 토큰 (KV 'cfg:meta', 화면으로는 절대 돌려주지 않음). 있으면 서버 비밀값보다 우선한다.
+let metaCache = null, metaCacheAt = 0;
+async function withMeta(env) {
+  if (!metaCache || Date.now() - metaCacheAt > 30e3) { metaCache = await env.STUDIO.get('cfg:meta', 'json').catch(() => null) || {}; metaCacheAt = Date.now(); }
+  return metaCache.token ? { ...env, META_ACCESS_TOKEN: metaCache.token, IG_USER_ID: metaCache.igUserId || env.IG_USER_ID, META_SRC: 'ui', META_AT: metaCache.at || '' }
+    : { ...env, META_SRC: env.META_ACCESS_TOKEN ? 'secret' : '' };
+}
 async function handle(req, env) {
   const url = new URL(req.url), path = url.pathname.replace(/^\/api\//, ''), m = req.method;
   if (m !== 'GET' && req.headers.get('Origin') && new URL(req.headers.get('Origin')).host !== url.host) return json({ error: 'origin' }, 403);
@@ -141,19 +162,27 @@ async function handle(req, env) {
   if (path === 'logout' && m === 'POST') return json({ ok: true }, 200, { 'Set-Cookie': 'wps=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax' });
   const u = await sessionUser(req, env); if (!u) return json({ error: 'login' }, 401);
   const staff = u.role === 'staff';
+  env = await withMeta(env);
+  if (path === 'settings/meta' && (m === 'POST' || m === 'DELETE')) {
+    if (!staff) return json({ error: '직원 계정만 설정할 수 있습니다' }, 403);
+    if (m === 'DELETE') { await env.STUDIO.delete('cfg:meta'); metaCache = null; return json({ ok: true }); }
+    const b = await req.json().catch(() => ({})), r = await metaVerify(b.token, b.igUserId || env.IG_USER_ID, env);
+    if (!r.ok) return json({ ok: false, error: r.error }, 400);
+    await env.STUDIO.put('cfg:meta', JSON.stringify({ token: String(b.token).trim(), igUserId: r.igUserId, at: new Date().toISOString() })); metaCache = null;
+    return json(r);
+  }
   if (path === 'me') return json(pub(u));
   if (path === 'state' && m === 'GET') return json(viewFor(await getState(env), u));
   if (path.startsWith('state/') && m === 'PUT') {
     const k = path.slice(6), b = await req.json().catch(() => ({}));
     if (!STAFF_KEYS.includes(k) || (!staff && !CLIENT_KEYS.includes(k))) return json({ error: 'forbidden key' }, 403);
     if (!('value' in b)) return json({ error: 'value required' }, 400);
-    if (k === 'competitors' && b.value.length > 10) return json({ error: '경쟁사는 최대 10개' }, 400);
     const st = await env.STUDIO.get('state', 'json') || {};
-    if (k === 'influencers' && !staff) b.value = (st.influencers || []).filter(r => !u.brands.includes(r.b)).concat((b.value || []).filter(r => u.brands.includes(r.b))); // 고객사는 자기 브랜드 후보만 수정
-    if (k === 'rep' && !staff) b.value = (st.rep || []).filter(r => !u.brands.includes(r.b)).concat((b.value || []).filter(r => u.brands.includes(r.b))); // 고객사는 자기 브랜드 평판만 수정
+    if (!staff) b.value = clientMerge(k, b.value, st, u); // 고객사는 자기 브랜드 몫만 수정
+    if (k === 'competitors' && compOver(b.value)) return json({ error: '경쟁사는 브랜드별 최대 10개' }, 400);
     st[k] = b.value; await env.STUDIO.put('state', JSON.stringify(st)); return json({ ok: true });
   }
-  if (path === 'integrations') return json({ ...igCaps(env), ...snsCaps(env), naver: COL.naver.ok(env), google: COL.google.ok(env), meta: COL.meta.ok(env), ga4: !!env.GA4_PROPERTY_ID, instagram: !!(env.META_ACCESS_TOKEN && env.IG_USER_ID), higgs: !!env.HIGGSFIELD_API_KEY, slack: !!env.SLACK_WEBHOOK_URL, kakao: !!env.KAKAO_ALIMTALK_KEY });
+  if (path === 'integrations') return json({ metaSrc: env.META_SRC, metaAt: env.META_AT || '', ...igCaps(env), ...snsCaps(env), naver: COL.naver.ok(env), google: COL.google.ok(env), meta: COL.meta.ok(env), ga4: !!env.GA4_PROPERTY_ID, instagram: !!(env.META_ACCESS_TOKEN && env.IG_USER_ID), higgs: !!env.HIGGSFIELD_API_KEY, slack: !!env.SLACK_WEBHOOK_URL, kakao: !!env.KAKAO_ALIMTALK_KEY });
   if (path === 'ads' && m === 'GET') {
     const ok = new Set(viewFor(await getState(env), u).brands.map(b => b.id)), idx = (await env.STUDIO.get('ads-index', 'json') || []).filter(s => ok.has(s.split(':')[1]));
     const parts = (await Promise.all(idx.map(s => env.STUDIO.get(s)))).filter(Boolean).map(t => t.slice(1, -1)).filter(Boolean); // 파싱 없이 이어 붙임

@@ -73,6 +73,21 @@ async function hashtagTop(tag, env, ids) {
   if (!id) { const j = await graph(`ig_hashtag_search?user_id=${env.IG_USER_ID}&q=${encodeURIComponent(tag)}`, env); id = j.data && j.data[0] && j.data[0].id; if (!id) throw new Error('해시태그를 찾지 못했습니다'); ids[tag] = id; }
   return (await graph(`${id}/top_media?user_id=${env.IG_USER_ID}&limit=50&fields=permalink,like_count,comments_count,timestamp`, env)).data || [];
 }
+// 관리 화면에서 넣은 토큰 확인: IG_USER_ID가 없으면 토큰이 볼 수 있는 페이지에 연결된 인스타 비즈니스 계정을 찾는다
+export async function metaVerify(token, igUserId, env = {}) {
+  token = String(token || '').trim(); igUserId = String(igUserId || '').trim();
+  if (!/^[A-Za-z0-9_\-.|]{40,}$/.test(token)) return { ok: false, error: '토큰 형식이 올바르지 않습니다 (복사할 때 앞뒤가 잘렸는지 확인하세요)' };
+  if (igUserId && !/^\d{5,25}$/.test(igUserId)) return { ok: false, error: '인스타그램 계정 ID는 숫자입니다' };
+  const e2 = { ...env, META_ACCESS_TOKEN: token, IG_USER_ID: igUserId };
+  if (!igUserId) {
+    try { const j = await graph('me/accounts?fields=name,instagram_business_account{id,username}&limit=50', e2);
+      const hit = (j.data || []).find(p => p.instagram_business_account);
+      if (!hit) return { ok: false, error: '이 토큰으로 볼 수 있는 페이지에 연결된 인스타그램 비즈니스 계정이 없습니다. 인스타그램 계정 ID를 직접 넣어 주세요.' };
+      e2.IG_USER_ID = hit.instagram_business_account.id; }
+    catch (e) { return { ok: false, error: e.message }; }
+  }
+  const r = await metaCheck(e2); return r.ok ? { ...r, igUserId: e2.IG_USER_ID } : r;
+}
 export async function metaCheck(env) {
   if (!metaOn(env)) return { ok: false, error: '서버 비밀값 META_ACCESS_TOKEN · IG_USER_ID가 없습니다' };
   try { const j = await graph(`${env.IG_USER_ID}?fields=username,name,followers_count,media_count,media.limit(1){permalink}`, env), out = { ok: true, username: j.username, name: j.name || '', followers: j.followers_count || 0, mediaCount: j.media_count || 0, version: GV(env) };

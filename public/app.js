@@ -7,7 +7,7 @@ const defaults = () => ({
 let S = (() => { try { return { ...defaults(), ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { return defaults(); } })();
 const LOCAL_UI = { sel: S.sel, period: S.period };
 let MODE = 'local', SENT = {}, ROLE = 'staff', saveT;
-const CLIENT_KEYS = ['lib', 'events', 'camps', 'ugc', 'noti', 'inboxState', 'kwHist', 'rep', 'idb', 'htag'], UI_KEYS = ['sel', 'period'];
+const CLIENT_KEYS = ['lib', 'events', 'camps', 'ugc', 'noti', 'inboxState', 'kwHist', 'rep', 'idb', 'htag', 'platforms', 'brands', 'competitors'], UI_KEYS = ['sel', 'period'];
 async function api(path, opt = {}) {
   let r; try { r = await fetch('/api/' + path, { ...opt, headers: { 'Content-Type': 'application/json' }, body: opt.body ? JSON.stringify(opt.body) : undefined }); } catch { throw Object.assign(new Error('서버에 연결할 수 없습니다 — 서버가 꺼져 있거나 네트워크가 끊겼습니다. 운영 주소에서 다시 시도하세요.'), { status: 0 }); }
   const j = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(j.error || r.status), { status: r.status }); return j;
@@ -35,7 +35,7 @@ const NAV = [
   ['grp', '소셜미디어 관리'], ['cal', '캘린더·캠페인'], ['comp', '경쟁사 모니터링'],
   ['grp', '인플루언서'], ['ifind', '인플루언서 발굴·등록'], ['icamp', '컨택 관리'],
   ['grp', '평판'], ['rep', '리뷰 모니터링'],
-  ['grp', '관리', 'staff'], ['admin', '관리'],
+  ['grp', '관리'], ['admin', '관리'],
 ].filter(x => x[0] !== '');
 const TITLES = Object.fromEntries(NAV.filter(x => x[0] !== 'grp').map(x => [x[0], x[1]]));
 
@@ -412,40 +412,45 @@ async function repCollect(urls, b, replaceId) {
 
 // ---------- 6. 관리 ----------
 function vAdmin() {
-  const b = S.brands, sb = sub('ab', b[0].id), cur = b.find(x => x.id === sb) || b[0];
+  const ST = USER.role === 'staff', b = S.brands, sb = sub('ab', b[0].id), cur = b.find(x => x.id === sb) || b[0];
   const API = [['naver', '네이버 (검색광고·블로그)'], ['google', 'Google Ads'], ['meta', 'Meta (Graph / 광고)'], ['ga4', 'GA4'], ['higgs', '힉스필드 (이미지·영상 생성)'], ['slack', 'Slack Webhook'], ['kakao', '카카오 알림톡']];
-  return `<div class="grid g2"><div class="card"><h3>① 브랜드 등록</h3>${b.map(x => `<div class="row"><b>${esc(x.name)}</b>${DEFAULT_BRANDS.some(d => d.id === x.id) ? '' : `<button class="btn sm" data-act="brdel" data-id="${x.id}">삭제</button>`}</div>`).join('')}<form class="row" data-form="bradd"><input id="bn" placeholder="브랜드명 (예: Bose)" required><button class="btn primary">등록</button></form></div>
-  <div class="card"><h3>② API 연동</h3><p class="note">비밀 키는 이 화면에 저장하지 않습니다. 서버 환경변수로 설정하고, 여기서는 연동 상태만 표시합니다. (OAuth/키 교환은 백엔드 구현 필요)</p>${API.map(([k, l]) => `<div class="row"><span style="width:200px">${l}</span><button class="btn sm ${S.apis[k] ? 'on' : ''}" data-act="api" data-k="${k}">${S.apis[k] ? '연동됨' : '연동 대기'}</button></div>`).join('')}
-  <div class="item" style="margin-top:10px"><div class="row"><b>인스타그램 해시태그 API (인플루언서 카테고리별 수집)</b><span class="tag ${S.apis.igmeta ? 'ok' : 'warn'}">${S.apis.igmeta ? '키 있음' : '미연동'}</span>${MODE === 'server' ? '<button class="btn sm" data-act="metacheck">연동 확인</button>' : ''}</div>
+  return `${ST ? '' : '<div class="card"><h3>우리 브랜드 모니터링 설정</h3><p class="note" style="margin:0">모니터링할 SNS 채널·핵심 키워드·경쟁사를 직접 등록하세요. 여기서 등록한 내용은 위플랫폼 담당자와 함께 보며, 다른 고객사에는 보이지 않습니다.</p></div>'}${ST ? `<div class="grid g2"><div class="card"><h3>① 브랜드 등록</h3>${b.map(x => `<div class="row"><b>${esc(x.name)}</b>${DEFAULT_BRANDS.some(d => d.id === x.id) ? '' : `<button class="btn sm" data-act="brdel" data-id="${x.id}">삭제</button>`}</div>`).join('')}<form class="row" data-form="bradd"><input id="bn" placeholder="브랜드명 (예: Bose)" required><button class="btn primary">등록</button></form></div>
+  <div class="card"><h3>② API 연동</h3><p class="note">비밀 키는 서버 환경변수로 설정하고, 여기서는 연동 상태만 표시합니다. 인스타그램 해시태그 API 토큰은 아래에서 직접 넣을 수 있습니다 (서버에만 보관).</p>${API.map(([k, l]) => `<div class="row"><span style="width:200px">${l}</span><button class="btn sm ${S.apis[k] ? 'on' : ''}" data-act="api" data-k="${k}">${S.apis[k] ? '연동됨' : '연동 대기'}</button></div>`).join('')}
+  <div class="item" style="margin-top:10px"><div class="row"><b>인스타그램 해시태그 API (인플루언서 카테고리별 수집)</b><span class="tag ${S.apis.igmeta ? 'ok' : 'warn'}">${S.apis.igmeta ? (S.apis.metaSrc === 'ui' ? '토큰 저장됨' : '키 있음') : '미연동'}</span>${MODE === 'server' ? '<button class="btn sm" data-act="metacheck">연동 확인</button>' : ''}</div>
    ${SUB.metachk ? `<div class="${SUB.metachk.ok ? 'ok-box' : 'bad-box'}">${SUB.metachk.ok ? `✔ @${esc(SUB.metachk.username)} (팔로워 ${fmt(SUB.metachk.followers)}) 계정으로 연결됨 · API ${esc(SUB.metachk.version)} · 게시물 작성자 확인(oEmbed): ${SUB.metachk.oembed === 'ok' ? '가능' : esc(SUB.metachk.oembed) + ' → META_OEMBED_TOKEN(앱ID|클라이언트 토큰) 필요'}` : '✕ ' + esc(SUB.metachk.error)}</div>` : ''}
+   ${MODE === 'server' && USER.role === 'staff' ? `<form class="row" data-form="metatok" autocomplete="off" style="margin:8px 0 4px">
+    <input id="metaTok" type="password" autocomplete="new-password" spellcheck="false" placeholder="${S.apis.metaSrc === 'ui' ? '토큰을 바꾸려면 새 토큰을 붙여넣기' : 'Meta 시스템 사용자 토큰 붙여넣기 (EAA…)'}" style="flex:1;min-width:260px">
+    <input id="metaIg" inputmode="numeric" placeholder="인스타 계정 ID (비우면 자동)" style="width:200px">
+    <button class="btn primary" ${SUB.metaSaving ? 'disabled' : ''}>${SUB.metaSaving ? '확인 중…' : '저장하고 연동 확인'}</button>
+    ${S.apis.metaSrc === 'ui' ? '<button type="button" class="btn" data-act="metatokdel">저장된 토큰 삭제</button>' : ''}</form>
+   <p class="note" style="margin:0 0 6px">${S.apis.metaSrc === 'ui' ? '관리 화면에서 넣은 토큰 사용 중' + (S.apis.metaAt ? ' (' + esc(new Date(S.apis.metaAt).toLocaleString('ko-KR')) + ' 저장)' : '') + ' · ' : S.apis.metaSrc === 'secret' ? '서버 비밀값 토큰 사용 중 · ' : ''}토큰은 연동 확인을 통과해야 저장되며, 서버에만 보관되고 화면에는 다시 표시되지 않습니다.</p>` : ''}
    <details><summary class="muted">설정 방법</summary><ol class="note" style="margin:6px 0 0 18px;padding:0">
     <li>우리 인스타그램 계정을 <b>비즈니스(또는 크리에이터) 계정</b>으로 바꾸고 Facebook 페이지에 연결합니다.</li>
     <li>developers.facebook.com › 앱 만들기(비즈니스) › 제품에 <b>Facebook 로그인 · Instagram Graph API</b>를 추가합니다.</li>
     <li>권한 instagram_basic · pages_show_list · pages_read_engagement · business_management, 기능 <b>Instagram Public Content Access</b>(해시태그 검색)와 <b>oEmbed Read</b>(게시물 작성자 확인)를 켭니다. 앱 관리자 본인 계정으로 쓰면 앱 검수 없이 됩니다.</li>
     <li>비즈니스 관리자 › 시스템 사용자에서 위 권한으로 <b>만료 없는 토큰</b>을 발급합니다 (Graph API 탐색기 토큰은 60일 뒤 만료).</li>
     <li>Graph API 탐색기에서 <code>me/accounts?fields=instagram_business_account</code> 로 <b>인스타그램 비즈니스 계정 ID</b>를 확인합니다.</li>
-    <li>studio/worker 폴더에서 <code>npx wrangler secret put META_ACCESS_TOKEN</code>, <code>npx wrangler secret put IG_USER_ID</code> 를 실행해 값을 넣고, 이 화면에서 「연동 확인」을 누릅니다. 작성자 확인이 안 되면 <code>META_OEMBED_TOKEN</code>에 「앱ID|클라이언트 토큰」을 넣습니다.</li></ol></details></div></div></div>
-  <div class="card"><h3>③ 플랫폼 등록 · ④ 핵심 키워드 — ${tabs('ab', b.map(x => [x.id, x.name]), cur.id)}</h3>
-  <div class="grid g2"><div class="list"><h4>채널 링크 (자동화 업로드 대상)</h4>${['website', ...CONTENT_PLATFORMS].map(p => `<label>${p}<input data-act="plat" data-b="${cur.id}" data-p="${p}" value="${esc((S.platforms[cur.id] || {})[p] || '')}" placeholder="https://"></label>`).join('')}</div>
+    <li>studio/worker 폴더에서 <code>npx wrangler secret put META_ACCESS_TOKEN</code>, <code>npx wrangler secret put IG_USER_ID</code> 를 실행해 값을 넣고, 이 화면에서 「연동 확인」을 누릅니다. 작성자 확인이 안 되면 <code>META_OEMBED_TOKEN</code>에 「앱ID|클라이언트 토큰」을 넣습니다.</li></ol></details></div></div></div>` : ''}
+  <div class="card"><h3>${ST ? '③ 플랫폼 등록 · ④ 핵심 키워드' : '① 모니터링 채널 · ② 핵심 키워드'} — ${tabs('ab', b.map(x => [x.id, x.name]), cur.id)}</h3>
+  <div class="grid g2"><div class="list"><h4>${ST ? '채널 링크 (자동화 업로드 대상)' : 'SNS 채널 링크 (모니터링 대상)'}</h4>${['website', ...CONTENT_PLATFORMS, 'youtube'].map(p => `<label>${p}<input data-act="plat" data-b="${cur.id}" data-p="${p}" value="${esc((S.platforms[cur.id] || {})[p] || '')}" placeholder="https://"></label>`).join('')}</div>
   <div class="list"><h4>핵심 키워드</h4><div class="row">${cur.kw.map((k, i) => `<span class="tag">${esc(k)} <a data-act="kwdel" data-b="${cur.id}" data-i="${i}" style="cursor:pointer">✕</a></span>`).join('')}</div><form class="row" data-form="kwadd" data-b="${cur.id}"><input id="nk" placeholder="키워드 추가" required><button class="btn primary">추가</button></form>
-  <h4>계정 연동 (자동 업로드 매체)</h4><div class="row">${['메타', '유튜브', '틱톡', 'X'].map(p => `<button class="btn sm ${S.social[p] ? 'on' : ''}" data-act="soc" data-p="${p}">${p} ${S.social[p] ? '연동됨' : '로그인 연동'}</button>`).join('')}</div><p class="note">현재는 연동 상태 토글(모의)입니다. 실제 로그인 연동은 각 매체 OAuth 구현 단계입니다.</p></div></div></div>
-  ${MODE === 'server' ? `<div class="card"><h3>광고 계정 연동 · 지표 수집</h3><p class="note">매체 토큰·키는 서버 환경변수로 설정하고, 여기서는 브랜드별 계정 ID만 입력합니다. 6시간마다 최근 7일을 자동 갱신합니다.</p>${S.brands.map(b => `<div class="row"><b style="width:190px">${esc(b.name)}</b>${[['meta', 'Meta 광고계정 ID (act_…)'], ['naver', '네이버 검색광고 고객 ID'], ['google', 'Google Ads 고객 ID']].map(([k, ph]) => `<input style="max-width:210px" placeholder="${ph}" data-act="acct" data-b="${b.id}" data-k="${k}" value="${esc((S.adAccounts[b.id] || {})[k] || '')}">${(ADS_STATUS[b.id + '/' + k] || {}).ok === false ? `<span class="tag bad" title="${esc(ADS_STATUS[b.id + '/' + k].error)}">실패</span>` : ADS_STATUS[b.id + '/' + k] ? `<span class="tag ok">${ADS_STATUS[b.id + '/' + k].rows}행</span>` : ''}`).join('')}</div>`).join('')}<div class="row" style="margin-top:8px"><button class="btn primary" data-act="adsync">지금 수집 (최근 90일)</button></div></div>` : ''}
-  <div class="card"><h3>⑥ 인플루언서 카테고리 관리</h3><p class="note">인플루언서 발굴·등록의 카테고리 목록입니다. 해시태그는 그 카테고리 인플루언서를 찾을 때 쓰는 검색 단서입니다 (쉼표로 구분).</p>
+  ${ST ? `<h4>계정 연동 (자동 업로드 매체)</h4><div class="row">${['메타', '유튜브', '틱톡', 'X'].map(p => `<button class="btn sm ${S.social[p] ? 'on' : ''}" data-act="soc" data-p="${p}">${p} ${S.social[p] ? '연동됨' : '로그인 연동'}</button>`).join('')}</div><p class="note">현재는 연동 상태 토글(모의)입니다. 실제 로그인 연동은 각 매체 OAuth 구현 단계입니다.</p>` : ''}</div></div></div>
+  ${MODE === 'server' && ST ? `<div class="card"><h3>광고 계정 연동 · 지표 수집</h3><p class="note">매체 토큰·키는 서버 환경변수로 설정하고, 여기서는 브랜드별 계정 ID만 입력합니다. 6시간마다 최근 7일을 자동 갱신합니다.</p>${S.brands.map(b => `<div class="row"><b style="width:190px">${esc(b.name)}</b>${[['meta', 'Meta 광고계정 ID (act_…)'], ['naver', '네이버 검색광고 고객 ID'], ['google', 'Google Ads 고객 ID']].map(([k, ph]) => `<input style="max-width:210px" placeholder="${ph}" data-act="acct" data-b="${b.id}" data-k="${k}" value="${esc((S.adAccounts[b.id] || {})[k] || '')}">${(ADS_STATUS[b.id + '/' + k] || {}).ok === false ? `<span class="tag bad" title="${esc(ADS_STATUS[b.id + '/' + k].error)}">실패</span>` : ADS_STATUS[b.id + '/' + k] ? `<span class="tag ok">${ADS_STATUS[b.id + '/' + k].rows}행</span>` : ''}`).join('')}</div>`).join('')}<div class="row" style="margin-top:8px"><button class="btn primary" data-act="adsync">지금 수집 (최근 90일)</button></div></div>` : ''}
+  ${ST ? `<div class="card"><h3>⑥ 인플루언서 카테고리 관리</h3><p class="note">인플루언서 발굴·등록의 카테고리 목록입니다. 해시태그는 그 카테고리 인플루언서를 찾을 때 쓰는 검색 단서입니다 (쉼표로 구분).</p>
    ${table(['카테고리', '설명', '해시태그', ''], icats().map((c, i) => [`<input data-act="icatf" data-i="${i}" data-f="name" value="${esc(c.name)}" style="width:150px">`, `<textarea data-act="icatf" data-i="${i}" data-f="desc" style="width:100%;min-height:44px">${esc(c.desc || '')}</textarea>`, `<input data-act="icatf" data-i="${i}" data-f="tags" value="${esc(c.tags.join(', '))}" style="width:100%">`, `<button class="btn sm" data-act="icatdel" data-i="${i}">삭제</button>`]))}
-   <form class="row" data-form="icatadd" style="margin-top:8px"><input id="icatn" placeholder="카테고리 이름" style="width:140px"><input id="icatt" placeholder="해시태그 (쉼표로 구분)" style="flex:1"><button class="btn">카테고리 추가</button><button type="button" class="btn" data-act="icatreset">기본값으로</button></form></div>
-  <div class="card"><h3>⑤ 경쟁사 링크 (최대 10개)</h3>${S.competitors.map((c, i) => `<div class="row"><b>${esc(c.name)}</b><span class="muted">${esc(c.url)}</span><button class="btn sm" data-act="cdel" data-i="${i}">삭제</button></div>`).join('')}<form class="row" data-form="cadd"><input id="cn" placeholder="경쟁사명" required style="max-width:200px"><input id="cu" placeholder="https://… (광고 투명성 센터/SNS 링크)" style="max-width:380px"><button class="btn primary">추가 (${S.competitors.length}/10)</button></form></div>
-  <div class="card"><h3>데이터 초기화</h3><button class="btn" data-act="reset">로컬 데이터 초기화</button></div>`;
+   <form class="row" data-form="icatadd" style="margin-top:8px"><input id="icatn" placeholder="카테고리 이름" style="width:140px"><input id="icatt" placeholder="해시태그 (쉼표로 구분)" style="flex:1"><button class="btn">카테고리 추가</button><button type="button" class="btn" data-act="icatreset">기본값으로</button></form></div>` : ''}
+  <div class="card"><h3>${ST ? '⑤ 경쟁사 링크 (최대 10개)' : '③ 경쟁사 링크 — ' + esc(cur.name) + ' (최대 10개)'}</h3>${S.competitors.map((c, i) => ST || c.b === cur.id ? `<div class="row"><b>${esc(c.name)}</b>${ST && c.b ? `<span class="tag">${esc((S.brands.find(x => x.id === c.b) || { name: c.b }).name)} 고객사 등록</span>` : ''}<span class="muted">${esc(c.url)}</span><button class="btn sm" data-act="cdel" data-i="${i}">삭제</button></div>` : '').join('')}<form class="row" data-form="cadd" data-b="${ST ? '' : cur.id}"><input id="cn" placeholder="경쟁사명" required style="max-width:200px"><input id="cu" placeholder="https://… (광고 투명성 센터/SNS 링크)" style="max-width:380px"><button class="btn primary">추가 (${S.competitors.filter(c => (c.b || '') === (ST ? '' : cur.id)).length}/10)</button></form></div>
+  ${ST ? '<div class="card"><h3>데이터 초기화</h3><button class="btn" data-act="reset">로컬 데이터 초기화</button></div>' : ''}`;
 }
 
 // ---------- 라우팅/렌더 ----------
 const VIEWS = { dash: vDash, img: vImg, vid: vVid, lib: vLib, cal: vCal, comp: vComp, ifind: vIfind, icamp: vIcamp, rep: vRep, admin: vAdmin };
 function render() {
-  if (USER.role === 'client' && PAGE === 'admin') PAGE = 'dash';
   const bs = USER.role === 'client' ? S.brands.filter(b => USER.brands.includes(b.id)) : S.brands;
   if (!bs.some(b => b.id === S.sel) && !(S.sel === 'all' && USER.role === 'staff')) S.sel = bs[0].id;
   $('#brandSel').innerHTML = (USER.role === 'staff' ? '<option value="all">전체 브랜드</option>' : '') + bs.map(b => `<option value="${b.id}" ${b.id === S.sel ? 'selected' : ''}>${esc(b.name)}</option>`).join('');
   $('#brandSel').value = S.sel;
-  $('#nav').innerHTML = NAV.map(([k, l, role]) => k === 'grp' ? (role && USER.role !== role ? '' : `<div class="grp">${l}</div>`) : (k === 'admin' && USER.role !== 'staff' ? '' : `<a data-act="go" data-p="${k}" class="${k === PAGE ? 'on' : ''}">${l}</a>`)).join('');
+  $('#nav').innerHTML = NAV.map(([k, l, role]) => k === 'grp' ? (role && USER.role !== role ? '' : `<div class="grp">${l}</div>`) : (false ? '' : `<a data-act="go" data-p="${k}" class="${k === PAGE ? 'on' : ''}">${l}</a>`)).join('');
   $('#crumb').textContent = TITLES[PAGE]; $('#who').textContent = USER.name;
   $('#view').innerHTML = VIEWS[PAGE]();
 }
@@ -505,6 +510,7 @@ const ACT = {
         toast(cat.name + ': 계정 ' + (j.checked || []).length + '개 확인 → ' + j.rows.filter(r => r.followers >= +sub('icmin', 10000)).length + '명 추가' + (j.queue && j.queue.length ? ' · 남은 후보 ' + j.queue.length + '개' : '')); }
     } catch (er) { toast('수집 실패: ' + er.message); }
     SUB.catRun = null; save(); render(); },
+  metatokdel: async () => { if (!confirm('관리 화면에서 저장한 Meta 토큰을 삭제할까요? 인플루언서 카테고리 수집이 멈춥니다.')) return; try { await api('settings/meta', { method: 'DELETE' }); S.apis = await api('integrations').catch(() => S.apis); SUB.metachk = null; toast('토큰을 삭제했습니다'); } catch (er) { toast(er.message); } render(); },
   metacheck: async () => { toast('Meta 연동 확인 중…'); try { SUB.metachk = await api('ig/metacheck'); } catch (er) { SUB.metachk = { ok: false, error: er.message }; } render(); },
   catadd: e => { const D = catDb(e.dataset.c), x = D.rows.find(r => r.username === e.dataset.u), cat = icats().find(c => c.id === e.dataset.c), b = sub('igb2', curBrand() === 'all' ? S.brands[0].id : curBrand()); if (!x) return;
     if ((S.influencers || []).some(r => inflKey(r.b, r.pf, r.u) === inflKey(b, 'instagram', x.username))) return toast('이미 등록된 계정입니다');
@@ -604,12 +610,17 @@ document.addEventListener('submit', e => {
   if (f === 'repadd') { if (MODE !== 'server') return toast('링크 수집은 서버 모드에서만 됩니다'); const urls = [...new Set($('#repurls').value.split(/\s+/).map(x => x.trim()).filter(x => /^(https?:\/\/)?[\w-]+(\.[\w-]+)+\//i.test(x)))]; if (!urls.length) return toast('링크를 입력하세요'); toast(urls.length + '개 링크 수집 중…'); repCollect(urls, $('#repb').value); }
   if (f === 'catpaste') { const id = e.target.dataset.id, D = catDb(id, true), links = $('#catlinks').value.split(/\s+/).filter(x => /instagram\.com|^@/.test(x)); if (!links.length) return toast('인스타그램 링크나 @계정을 넣으세요'); toast(links.length + '개 확인 중…');
     api('ig/resolve', { method: 'POST', body: { links: links.slice(0, 24) } }).then(j => { j.rows.forEach(r => r.source = '직접 추가'); mergeCat(D, j.rows); D.rows.forEach(r => { if (j.rows.some(x => x.username === r.username)) r.hide = false; }); save(); render(); const bad = j.errors.length + j.rows.filter(r => r.error).length; toast(j.rows.filter(r => !r.error).length + '명 추가' + (bad ? ' · 확인 실패 ' + bad + '건' : '')); }, er => toast('확인 실패: ' + er.message)); }
+  if (f === 'metatok') { const token = $('#metaTok').value.trim(), igUserId = $('#metaIg').value.trim(); if (!token) return toast('토큰을 붙여넣으세요');
+    SUB.metaSaving = true; render();
+    (async () => { try { SUB.metachk = await api('settings/meta', { method: 'POST', body: { token, igUserId } }); S.apis = await api('integrations').catch(() => S.apis); toast('토큰을 저장했습니다 — @' + SUB.metachk.username + ' 연결됨'); }
+    catch (er) { SUB.metachk = { ok: false, error: er.message }; toast('저장하지 않았습니다: ' + er.message); }
+    SUB.metaSaving = false; render(); })(); return; }
   if (f === 'icatadd') { const n = $('#icatn').value.trim(); if (!n) return; S.icats = icats().map(c => ({ ...c, tags: [...c.tags] })).concat({ id: 'c' + Date.now().toString(36), name: n, tags: $('#icatt').value.split(/[,\s#]+/).filter(Boolean) }); save(); render(); }
   if (f === 'igadd') addInfluencers($('#igtxt').value, $('#igb').value, $('#igc').value.trim());
   if (f === 'evadd') { S.events.push({ id: 'e' + Date.now(), d: $('#e_d').value, ch: $('#e_c').value, t: $('#e_t').value }); save(); render(); }
   if (f === 'bradd') { const n = $('#bn').value.trim(); S.brands.push({ id: 'b' + Date.now().toString(36), name: n, kw: [n] }); save(); render(); }
-  if (f === 'kwadd') { S.brands.find(b => b.id === e.target.dataset.b).kw.push($('#nk').value.trim()); save(); render(); }
-  if (f === 'cadd') { if (S.competitors.length >= 10) return toast('경쟁사는 최대 10개입니다'); S.competitors.push({ name: $('#cn').value.trim(), url: $('#cu').value.trim() }); save(); render(); }
+  if (f === 'kwadd') { const br = S.brands.find(b => b.id === e.target.dataset.b), k = $('#nk').value.trim(); if (!k || br.kw.includes(k)) return toast(k ? '이미 있는 키워드입니다' : '키워드를 입력하세요'); br.kw.push(k); save(); render(); }
+  if (f === 'cadd') { const cb = e.target.dataset.b || ''; if (S.competitors.filter(c => (c.b || '') === cb).length >= 10) return toast('경쟁사는 최대 10개입니다'); S.competitors.push({ name: $('#cn').value.trim(), url: $('#cu').value.trim(), ...(cb ? { b: cb } : {}) }); save(); render(); }
 });
 
 // ---------- 로그인 ----------

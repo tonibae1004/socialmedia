@@ -39,7 +39,7 @@ const DEFAULT_STATE = {
   platforms: {}, adAccounts: {}, influencers: [], tpl: null, competitors: [], lib: [], events: [], kwHist: [], camps: [], ugc: {}, social: {}, thr: 2, assignees: ['김담당', '이담당', '박담당'], noti: [], inboxState: {}, rep: [], icats: [], idb: {}, htag: {},
 };
 const STAFF_KEYS = Object.keys(DEFAULT_STATE);
-const CLIENT_KEYS = ['influencers', 'tpl', 'lib', 'events', 'camps', 'ugc', 'noti', 'inboxState', 'kwHist', 'rep', 'idb', 'htag']; // 고객사가 쓸 수 있는 키
+const CLIENT_KEYS = ['influencers', 'tpl', 'lib', 'events', 'camps', 'ugc', 'noti', 'inboxState', 'kwHist', 'rep', 'idb', 'htag', 'platforms', 'brands', 'competitors']; // 고객사가 쓸 수 있는 키
 let state = (() => { try { return { ...DEFAULT_STATE, ...JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')) }; } catch { return JSON.parse(JSON.stringify(DEFAULT_STATE)); } })();
 const remote = () => global.__studioRemote && global.__studioRemote.ok ? global.__studioRemote : null;
 const rTimers = {};
@@ -54,7 +54,21 @@ function persist() {
     try { fs.mkdirSync(path.dirname(DATA_FILE), { recursive: true }); const tmp = DATA_FILE + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(state)); fs.renameSync(tmp, DATA_FILE); remoteSave('state', DATA_FILE); } catch (e) { console.error('[studio] 저장 실패', e.message); }
   }, 200);
 }
-const viewFor = (u) => u.role === 'staff' ? state : { ...state, brands: state.brands.filter(b => u.brands.includes(b.id)), rep: (state.rep || []).filter(r => u.brands.includes(r.b)), adAccounts: {}, competitors: [], platforms: Object.fromEntries(Object.entries(state.platforms).filter(([k]) => u.brands.includes(k))) };
+const viewFor = (u) => u.role === 'staff' ? state : { ...state, brands: state.brands.filter(b => u.brands.includes(b.id)), rep: (state.rep || []).filter(r => u.brands.includes(r.b)), influencers: (state.influencers || []).filter(r => u.brands.includes(r.b)), adAccounts: {}, competitors: (state.competitors || []).filter(c => u.brands.includes(c.b)), platforms: Object.fromEntries(Object.entries(state.platforms || {}).filter(([k]) => u.brands.includes(k))) };
+// 고객사 저장 범위: 자기 브랜드 몫만 바꾸고 나머지는 그대로 둔다
+const ownB = (u, id) => (u.brands || []).includes(id);
+function clientMerge(k, v, st, u) {
+  if (k === 'influencers' || k === 'rep') return (st[k] || []).filter(r => !ownB(u, r.b)).concat((Array.isArray(v) ? v : []).filter(r => r && ownB(u, r.b)));
+  if (k === 'platforms') { const out = { ...(st.platforms || {}) };
+    for (const id of u.brands) { const p = (v || {})[id]; if (p && typeof p === 'object') out[id] = Object.fromEntries(Object.entries(p).filter(([, x]) => typeof x === 'string').slice(0, 30).map(([q, x]) => [String(q).slice(0, 40), x.trim().slice(0, 500)])); }
+    return out; }
+  if (k === 'brands') { const mine = new Map((Array.isArray(v) ? v : []).filter(b => b && ownB(u, b.id)).map(b => [b.id, b]));
+    return (st.brands || DEFAULT_STATE.brands).map(b => mine.has(b.id) ? { ...b, kw: (mine.get(b.id).kw || []).filter(x => typeof x === 'string').map(x => x.trim().slice(0, 50)).filter((x, i, a) => x && a.indexOf(x) === i).slice(0, 30) } : b); }
+  if (k === 'competitors') return (st.competitors || []).filter(c => !ownB(u, c.b)).concat((Array.isArray(v) ? v : []).filter(c => c && ownB(u, c.b)).map(c => ({ name: String(c.name || '').slice(0, 60), url: String(c.url || '').slice(0, 500), b: c.b })));
+  return v;
+}
+const compOver = list => { const n = {}; for (const c of list || []) n[c.b || ''] = (n[c.b || ''] || 0) + 1; return Object.values(n).some(x => x > 10); };
+
 
 // ---------- 앱 ----------
 const app = express();
@@ -85,8 +99,8 @@ app.put('/api/state/:key', auth, (req, res) => {
   const k = req.params.key, u = req.user;
   if (!STAFF_KEYS.includes(k) || (u.role === 'client' && !CLIENT_KEYS.includes(k))) return res.status(403).json({ error: 'forbidden key' });
   if (!('value' in (req.body || {}))) return res.status(400).json({ error: 'value required' });
-  if (k === 'competitors' && req.body.value.length > 10) return res.status(400).json({ error: '경쟁사는 최대 10개' });
-  if (k === 'rep' && u.role === 'client') req.body.value = (state.rep || []).filter(r => !u.brands.includes(r.b)).concat((req.body.value || []).filter(r => u.brands.includes(r.b)));
+  if (u.role === 'client') req.body.value = clientMerge(k, req.body.value, state, u); // 고객사는 자기 브랜드 몫만 수정
+  if (k === 'competitors' && compOver(req.body.value)) return res.status(400).json({ error: '경쟁사는 브랜드별 최대 10개' });
   state[k] = req.body.value; persist(); res.json({ ok: true });
 });
 
@@ -96,7 +110,7 @@ app.post('/api/rep/collect', auth, async (req, res) => {
   const list = [...new Set(((req.body || {}).urls || []).map(x => String(x).trim()).filter(Boolean))].slice(0, 5);
   if (!list.length) return res.status(400).json({ error: 'urls required' });
   const { collect } = await repMod;
-  res.json({ rows: await Promise.all(list.map(x => collect(x, process.env).then(r => ({ ok: true, ...r }), e => ({ ok: false, input: x, error: e.message })))) });
+  res.json({ rows: await Promise.all(list.map(x => collect(x, envx()).then(r => ({ ok: true, ...r }), e => ({ ok: false, input: x, error: e.message })))) });
 });
 
 // ---------- 외부 API 어댑터 ----------
@@ -109,15 +123,22 @@ const INTEGRATIONS = {
   higgs: () => !!env('HIGGSFIELD_API_KEY'), slack: () => !!env('SLACK_WEBHOOK_URL'), kakao: () => !!env('KAKAO_ALIMTALK_KEY'),
 };
 const igMod = import('./worker/ig.mjs'), snsMod = import('./worker/sns.mjs');
-app.get('/api/integrations', auth, async (req, res) => res.json({ ...(await igMod).igCaps(process.env), ...(await snsMod).snsCaps(process.env), ...Object.fromEntries(Object.entries(INTEGRATIONS).map(([k, f]) => [k, f()])) }));
+app.get('/api/integrations', auth, async (req, res) => res.json({ metaSrc: envx().META_SRC, metaAt: envx().META_AT || '', ...(await igMod).igCaps(envx()), ...(await snsMod).snsCaps(envx()), ...Object.fromEntries(Object.entries(INTEGRATIONS).map(([k, f]) => [k, f()])) }));
 // ---------- 인스타그램 발굴(검색어·링크 → 실제 계정) · 발송 (Worker와 같은 모듈) ----------
-app.post('/api/ig/resolve', auth, async (req, res) => { try { res.json(await (await igMod).igResolve((req.body || {}).links, '링크', 12, process.env)); } catch (e) { res.status(502).json({ error: e.message }); } });
-app.get('/api/ig/discover', auth, async (req, res) => { try { res.json(await (await igMod).igDiscover(req.query.q, process.env)); } catch (e) { res.status(400).json({ error: e.message }); } });
-app.get('/api/ig/metacheck', auth, async (req, res) => res.json(await (await igMod).metaCheck(process.env)));
-app.post('/api/ig/category', auth, async (req, res) => { try { res.json(await (await igMod).igCategory(req.body || {}, process.env)); } catch (e) { res.status(400).json({ error: e.message }); } });
-app.post('/api/sns/resolve', auth, async (req, res) => { try { res.json(await (await snsMod).snsResolve((req.body || {}).links, process.env)); } catch (e) { res.status(502).json({ error: e.message }); } });
-app.get('/api/sns/discover', auth, async (req, res) => { try { res.json(await (await snsMod).snsDiscover(req.query.q, req.query.ch || 'instagram', process.env)); } catch (e) { res.status(400).json({ error: e.message }); } });
-app.post('/api/ig/send', auth, staff, async (req, res) => { try { res.json(await (await igMod).igSend(req.body || {}, process.env)); } catch (e) { res.status(400).json({ error: e.message }); } });
+app.post('/api/ig/resolve', auth, async (req, res) => { try { res.json(await (await igMod).igResolve((req.body || {}).links, '링크', 12, envx())); } catch (e) { res.status(502).json({ error: e.message }); } });
+app.get('/api/ig/discover', auth, async (req, res) => { try { res.json(await (await igMod).igDiscover(req.query.q, envx())); } catch (e) { res.status(400).json({ error: e.message }); } });
+app.get('/api/ig/metacheck', auth, async (req, res) => res.json(await (await igMod).metaCheck(envx())));
+app.post('/api/ig/category', auth, async (req, res) => { try { res.json(await (await igMod).igCategory(req.body || {}, envx())); } catch (e) { res.status(400).json({ error: e.message }); } });
+app.post('/api/sns/resolve', auth, async (req, res) => { try { res.json(await (await snsMod).snsResolve((req.body || {}).links, envx())); } catch (e) { res.status(502).json({ error: e.message }); } });
+app.get('/api/sns/discover', auth, async (req, res) => { try { res.json(await (await snsMod).snsDiscover(req.query.q, req.query.ch || 'instagram', envx())); } catch (e) { res.status(400).json({ error: e.message }); } });
+// 관리 화면에서 넣은 Meta 토큰 (화면으로 돌려주지 않음) — Worker의 KV 'cfg:meta'와 같은 역할
+const META_FILE = DATA_FILE.replace(/\.json$/, '') + '-meta.json';
+let metaCfg = (() => { try { return JSON.parse(fs.readFileSync(META_FILE, 'utf8')); } catch { return {}; } })();
+function envx() { return metaCfg.token ? { ...process.env, META_ACCESS_TOKEN: metaCfg.token, IG_USER_ID: metaCfg.igUserId || process.env.IG_USER_ID, META_SRC: 'ui', META_AT: metaCfg.at || '' } : { ...process.env, META_SRC: process.env.META_ACCESS_TOKEN ? 'secret' : '' }; }
+app.post('/api/settings/meta', auth, staff, async (req, res) => { const b = req.body || {}, r = await (await igMod).metaVerify(b.token, b.igUserId || envx().IG_USER_ID, envx()); if (!r.ok) return res.status(400).json(r);
+  metaCfg = { token: String(b.token).trim(), igUserId: r.igUserId, at: new Date().toISOString() }; fs.mkdirSync(path.dirname(META_FILE), { recursive: true }); fs.writeFileSync(META_FILE, JSON.stringify(metaCfg), { mode: 0o600 }); res.json(r); });
+app.delete('/api/settings/meta', auth, staff, (req, res) => { metaCfg = {}; try { fs.unlinkSync(META_FILE); } catch { } res.json({ ok: true }); });
+app.post('/api/ig/send', auth, staff, async (req, res) => { try { res.json(await (await igMod).igSend(req.body || {}, envx())); } catch (e) { res.status(400).json({ error: e.message }); } });
 
 // 네이버 검색광고 키워드 도구: 월간 PC+모바일 검색수, 경쟁도
 app.get('/api/keywords', auth, async (req, res) => {
