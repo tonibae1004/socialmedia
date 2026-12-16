@@ -38,13 +38,13 @@ node studio/server.js
 
 ## API
 
-`POST /api/rep/collect` (링크 최대 5개 → 원문·댓글 수집 + 감성 분석) · `POST /api/login` · `POST /api/logout` · `GET /api/me` · `GET /api/state` · `PUT /api/state/:key` · `GET /api/integrations` · `GET /api/keywords?q=` · `POST /api/notify` · `POST /api/generate/:kind`
+`GET /api/ig/discover?q=` (검색어 → 실제 인스타그램 계정) · `POST /api/ig/resolve` (링크·핸들 → 계정 정보) · `POST /api/ig/send` (이메일·인스타 DM 발송, 직원만) · `POST /api/rep/collect` (링크 최대 5개 → 원문·댓글 수집 + 감성 분석) · `POST /api/login` · `POST /api/logout` · `GET /api/me` · `GET /api/state` · `PUT /api/state/:key` · `GET /api/integrations` · `GET /api/keywords?q=` · `POST /api/notify` · `POST /api/generate/:kind`
 
 고객사 계정은 자기 브랜드 데이터만 받고, `lib/events/camps/ugc/noti/inboxState/kwHist/rep` 키만 저장할 수 있습니다.
 
 ## 평판·리뷰 실데이터 수집 (`studio/worker/rep.mjs`, Worker·Node 공용)
 
-평판 › 리뷰·브랜드 평판에 링크를 붙여넣으면 서버가 원문을 직접 가져와 긍정·부정·중립을 판정하고, 평판 지표·30일 추이·부정 경보·원문 목록과 대시보드 ③ 키워드 분석에 반영합니다. 각 언급을 누르면 원문 링크가 새 탭으로 열립니다.
+평판 › 리뷰 모니터링에 링크를 붙여넣으면 서버가 원문을 직접 가져와 긍정·부정·중립을 판정하고, 평판 지표·30일 추이·부정 경보·원문 목록과 대시보드 ③ 키워드 분석에 반영합니다. 각 언급을 누르면 원문 링크가 새 탭으로 열립니다.
 
 | 링크 | 가져오는 데이터 |
 | --- | --- |
@@ -56,7 +56,23 @@ node studio/server.js
 
 감성 판정은 한국어 감성 사전 + 부정어(`안 좋아`, `좋지 않`, `나쁘지 않`)·역접(`~지만`, `~는데` 뒤 절 가중) 규칙이며, 외부 패키지 없이 동작합니다.
 
+## 인플루언서 발굴·등록 · 컨택 발송 (`studio/worker/sns.mjs` · `ig.mjs`)
+
+- **업종별 인스타그램 인플루언서 (팔로워순)**: 업종(관리 › 인플루언서 업종에서 추가·수정, 기본 20개)을 고르면 네이버 검색(업종 인플루언서 소개 글 속 인스타그램 링크·@계정)과 인스타그램 해시태그 인기 게시물(Graph API)에서 후보를 모으고, 공개 프로필로 실제 팔로워를 확인해 팔로워순으로 보여 줍니다 (`POST /api/ig/category`). 결과는 업종별로 저장(`idb`)되어 「더 찾기」마다 다음 후보를 확인하며 쌓입니다. 자동 수집 출처가 없을 때는 계정·게시물 링크를 「이 업종에 직접 추가」로 넣을 수 있습니다.
+- **링크로 계정 찾기**: 5개 채널의 게시물·영상·프로필 링크를 붙여넣으면 키 없이 바로 실제 계정 정보를 가져옵니다 (`POST /api/sns/resolve`, 작성자 자동 확인).
+- **발송** (컨택·시딩 관리 › 메시지 템플릿 편집 오른쪽 위 「발송」): 이메일은 Brevo API로 실제 발송, 인스타 DM은 Messenger Platform for Instagram API로 발송합니다. 인스타그램 정책상 API DM은 상대가 먼저 메시지를 보낸 계정에 24시간 안에만 가능하므로, 처음 연락하는 계정은 「DM 열기」(개인화 문구 복사 + ig.me DM 창) 후 「보냄 처리」합니다. 발송하면 상태가 컨택함으로 바뀌고 3일 뒤 팔로업 예정일이 잡힙니다.
+
+| 기능 | 서버 비밀값 (`npx wrangler secret put 이름`) |
+| --- | --- |
+| 검색어 검색 — 네이버 | `NAVER_CLIENT_ID` · `NAVER_CLIENT_SECRET` (네이버 개발자센터 앱의 사용 API에 「검색」 추가 필수) |
+| 검색어 검색 — 유튜브 (구독자·조회수 정확) | `YOUTUBE_API_KEY` (Google Cloud, 무료 할당량) |
+| 검색어 검색 — X | `X_BEARER_TOKEN` (X API 유료 요금제) |
+| 검색어 검색 — 스레드 | `THREADS_ACCESS_TOKEN` (threads_keyword_search · threads_profile_discovery) |
+| 검색어 검색 — 인스타 해시태그 | `META_ACCESS_TOKEN` · `IG_USER_ID` |
+| 이메일 발송 | `BREVO_API_KEY` · `MAIL_FROM` (선택 `MAIL_FROM_NAME` · `MAIL_REPLY_TO`) |
+| 인스타 DM API | `META_PAGE_TOKEN` · `FB_PAGE_ID` (권한 `instagram_manage_messages`) |
+
 ## 알려진 한계
 
 - 콘텐츠·일정 등 일부 데이터는 아직 브랜드별로 분리 저장되지 않아 고객사 저장이 전체 값을 덮어씁니다.
-- 광고 지표·UGC·경쟁사 소재는 아직 샘플 데이터입니다. 리뷰·브랜드 평판은 수집한 링크의 실데이터를 쓰고, 수집 전에는 대시보드 키워드 분석에 샘플 표시가 붙습니다.
+- 광고 지표·경쟁사 소재는 아직 샘플 데이터입니다. 리뷰·브랜드 평판은 수집한 링크의 실데이터를 쓰고, 수집 전에는 대시보드 키워드 분석에 샘플 표시가 붙습니다.

@@ -173,3 +173,4 @@ export async function collect(raw, env) {
   const all = body.score * 3 + comments.reduce((s, c) => s + c.score, 0), overall = comments.length ? all / (3 + comments.length) : body.score;
   return { source: d.type === 'instagram_profile' ? 'instagram' : d.type, sourceName: SOURCE_NAME[d.type] || '웹페이지', url: x.url || url, input: String(raw).trim(), title: cut(x.title, 200), author: x.author || '', date: x.date || '', image: x.image || '', text: x.text || '', body, comments, counts: cnt, overall: { score: +overall.toFixed(2), label: overall >= .2 ? '긍정' : overall <= -.2 ? '부정' : '중립' }, extra: x.extra || {}, limited: x.limited || '', at: new Date().toISOString(), engine: 'lexicon' };
 }
+export { get, meta, unent, UA, BOT };
