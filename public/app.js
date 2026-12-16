@@ -256,7 +256,7 @@ function catHtml(cat, db, have, b, min) {
   return `<div class="row" style="margin-top:6px"><button class="btn primary" data-act="catrun" data-id="${cat.id}" ${srv && !run ? '' : 'disabled'}>${run ? '찾는 중…' : D.at ? '더 찾기' : cat.name + ' 인플루언서 찾기'}</button>
    <span class="muted">${D.at ? `마지막 수집 ${esc(D.at)} · 확인한 계정 ${fmt(D.seen.length)}개 · 남은 후보 ${fmt(D.queue.length)}개${D.used && D.used.length ? ' · 출처 ' + esc(D.used.join(' · ')) : ''}` : '아직 수집 전입니다.'}</span></div>
   ${D.notes && D.notes.length ? `<div class="bad-box">${D.notes.map(n => '⚠ ' + esc(n)).join('<br>')}</div>` : ''}
-  ${D.need || (srv && !(S.apis || {}).igmeta) ? `<div class="bad-box">⚠ 인스타그램 해시태그 API(Meta)가 아직 연동되지 않았습니다. <a data-act="go" data-p="admin" style="cursor:pointer">관리 › API 연동</a>의 설정 방법대로 서버 비밀값 META_ACCESS_TOKEN · IG_USER_ID를 넣으면 이 버튼으로 바로 수집됩니다. 그동안은 아래 해시태그에서 찾은 @계정을 「이 카테고리에 직접 추가」하세요.</div>` : ''}
+  ${(srv ? !(S.apis || {}).igmeta : D.need) ? `<div class="bad-box">⚠ 인스타그램 해시태그 API(Meta)가 아직 연동되지 않았습니다. ${USER.role === 'staff' ? '<a data-act="go" data-p="admin" style="cursor:pointer">관리 › API 연동</a> › 인스타그램 해시태그 API에 Meta 토큰을 붙여넣고 「저장하고 연동 확인」을 누르면 이 버튼으로 바로 수집됩니다.' : '위플랫폼 담당자에게 연동을 요청하세요.'} 그동안은 아래 해시태그에서 찾은 @계정을 「이 카테고리에 직접 추가」하세요.</div>` : ''}
   ${rows.length ? table(['순위', '계정', '팔로워', '게시물', '참여율', '대표 게시물', '출처', ''], rows.map((x, i) => [i + 1,
     `<a target="_blank" rel="noopener" href="${igUrl(x.username)}"><b>@${esc(x.username)}</b> ↗</a>${x.name ? `<br><small class="muted">${esc(x.name)}</small>` : ''}`,
     `<b>${fmt(x.followers)}</b>`, fmtN(x.mediaCount), x.er ? pct(x.er, 2) : '-',
@@ -454,7 +454,8 @@ function render() {
   $('#crumb').textContent = TITLES[PAGE]; $('#who').textContent = USER.name;
   $('#view').innerHTML = VIEWS[PAGE]();
 }
-function go(p) { PAGE = p; location.hash = p; render(); scrollTo(0, 0); }
+function go(p) { PAGE = p; location.hash = p; render(); scrollTo(0, 0);
+  if (MODE === 'server' && (p === 'ifind' || p === 'admin')) api('integrations').then(a => { const ch = JSON.stringify(a) !== JSON.stringify(S.apis); S.apis = a; if (ch && PAGE === p) render(); }).catch(() => { }); }
 
 const ACT = {
   go: e => go(e.dataset.p), print: () => print(), logout: async () => { sessionStorage.removeItem('wps_u'); if (MODE === 'server') await api('logout', { method: 'POST' }).catch(() => { }); location.reload(); },
@@ -506,7 +507,8 @@ const ACT = {
     SUB.catRun = cat.id; render();
     try { const j = await api('ig/category', { method: 'POST', body: { cat: cat.name, tags, tagIds: HT.ids || {}, queue: D.queue, skip: D.seen.concat(D.rows.map(r => '@' + r.username)) } });
       HT.ids = { ...(HT.ids || {}), ...(j.tagIds || {}) }; HT.used ||= {}; (j.usedTags || []).forEach(t => HT.used[t] = new Date().toISOString());
-      if (j.need && !(j.rows || []).length) { D.need = true; D.notes = j.notes; } else { D.need = false; mergeCat(D, j.rows); D.queue = j.queue || []; D.seen = [...new Set(D.seen.concat(j.checked || []))].slice(-2000); D.used = j.used; D.notes = j.notes; D.at = new Date().toLocaleString('ko-KR');
+      if (j.meta) S.apis = { ...(S.apis || {}), igmeta: true };
+      if (j.need && !j.meta && !(j.rows || []).length) { D.need = true; D.notes = j.notes; } else { D.need = false; mergeCat(D, j.rows); D.queue = j.queue || []; D.seen = [...new Set(D.seen.concat(j.checked || []))].slice(-2000); D.used = j.used; D.notes = j.notes; D.at = new Date().toLocaleString('ko-KR');
         toast(cat.name + ': 계정 ' + (j.checked || []).length + '개 확인 → ' + j.rows.filter(r => r.followers >= +sub('icmin', 10000)).length + '명 추가' + (j.queue && j.queue.length ? ' · 남은 후보 ' + j.queue.length + '개' : '')); }
     } catch (er) { toast('수집 실패: ' + er.message); }
     SUB.catRun = null; save(); render(); },
