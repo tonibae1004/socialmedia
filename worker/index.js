@@ -1,6 +1,6 @@
 // 위플랫폼 스튜디오 — Cloudflare Workers 백엔드 (무료 플랜). 정적 화면은 assets, /api/* 는 이 Worker.
 import { collect } from './rep.mjs';
-import { igResolve, igDiscover, igSend, igCaps, igCategory } from './ig.mjs';
+import { igResolve, igDiscover, igSend, igCaps, igCategory, metaCheck } from './ig.mjs';
 import { snsResolve, snsDiscover, snsCaps } from './sns.mjs';
 // 저장소: Workers KV (STUDIO). 광고 데이터는 브랜드·매체별 조각으로 저장해 무료 플랜 CPU 제한(10ms) 안에서 문자열 그대로 합쳐 응답한다.
 
@@ -9,9 +9,9 @@ const DEFAULT_STATE = {
     { id: 'bo', name: 'Bang & Olufsen (B&O)', kw: ['뱅앤올룹슨', '베오플레이', '프리미엄 스피커'] },
     { id: 'bw', name: 'Bowers & Wilkins', kw: ['바워스앤윌킨스', '헤드폰 추천', '하이파이 스피커'] },
   ],
-  platforms: {}, adAccounts: {}, influencers: [], tpl: null, competitors: [], lib: [], events: [], kwHist: [], camps: [], ugc: {}, social: {}, thr: 2, assignees: ['김담당', '이담당', '박담당'], noti: [], inboxState: {}, rep: [], icats: [], idb: {},
+  platforms: {}, adAccounts: {}, influencers: [], tpl: null, competitors: [], lib: [], events: [], kwHist: [], camps: [], ugc: {}, social: {}, thr: 2, assignees: ['김담당', '이담당', '박담당'], noti: [], inboxState: {}, rep: [], icats: [], idb: {}, htag: {},
 };
-const STAFF_KEYS = Object.keys(DEFAULT_STATE), CLIENT_KEYS = ['influencers', 'tpl', 'lib', 'events', 'camps', 'ugc', 'noti', 'inboxState', 'kwHist', 'rep', 'idb'];
+const STAFF_KEYS = Object.keys(DEFAULT_STATE), CLIENT_KEYS = ['influencers', 'tpl', 'lib', 'events', 'camps', 'ugc', 'noti', 'inboxState', 'kwHist', 'rep', 'idb', 'htag'];
 // 기본 계정: PBKDF2-SHA256(100k) 해시만 보관. 비밀번호를 바꾸려면 secret STUDIO_PW_WEPLATFORM01 / STUDIO_PW_BOBW01 설정 (설정되면 그 값 사용)
 const USERS = {
   weplatform01: { role: 'staff', name: '위플랫폼 직원', env: 'STUDIO_PW_WEPLATFORM01', salt: 'f20aedfece97f03e3be4f3584d42947f', hash: '9e35690c6a2a98b179c744ebd04dddc6239611dc5c62ca29d2ea64438e1133ee' },
@@ -181,8 +181,9 @@ async function handle(req, env) {
     return json({ rows: out });
   }
   // ---------- 인스타그램 발굴(검색어·링크 → 실제 계정) · 발송 ----------
-  if (path === 'ig/resolve' && m === 'POST') { const { links } = await req.json().catch(() => ({})); try { return json(await igResolve(links)); } catch (e) { return json({ error: e.message }, 502); } }
+  if (path === 'ig/resolve' && m === 'POST') { const { links } = await req.json().catch(() => ({})); try { return json(await igResolve(links, '링크', 12, env)); } catch (e) { return json({ error: e.message }, 502); } }
   if (path === 'ig/discover') { try { return json(await igDiscover(url.searchParams.get('q'), env)); } catch (e) { return json({ error: e.message }, 400); } }
+  if (path === 'ig/metacheck') return json(await metaCheck(env));
   if (path === 'ig/category' && m === 'POST') { const b = await req.json().catch(() => ({})); try { return json(await igCategory(b, env)); } catch (e) { return json({ error: e.message }, 400); } }
   if (path === 'sns/resolve' && m === 'POST') { const { links } = await req.json().catch(() => ({})); try { return json(await snsResolve(links, env)); } catch (e) { return json({ error: e.message }, 502); } }
   if (path === 'sns/discover') { try { return json(await snsDiscover(url.searchParams.get('q'), url.searchParams.get('ch') || 'instagram', env)); } catch (e) { return json({ error: e.message }, 400); } }

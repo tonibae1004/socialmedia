@@ -7,7 +7,7 @@ const defaults = () => ({
 let S = (() => { try { return { ...defaults(), ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { return defaults(); } })();
 const LOCAL_UI = { sel: S.sel, period: S.period };
 let MODE = 'local', SENT = {}, ROLE = 'staff', saveT;
-const CLIENT_KEYS = ['lib', 'events', 'camps', 'ugc', 'noti', 'inboxState', 'kwHist', 'rep', 'idb'], UI_KEYS = ['sel', 'period'];
+const CLIENT_KEYS = ['lib', 'events', 'camps', 'ugc', 'noti', 'inboxState', 'kwHist', 'rep', 'idb', 'htag'], UI_KEYS = ['sel', 'period'];
 async function api(path, opt = {}) {
   let r; try { r = await fetch('/api/' + path, { ...opt, headers: { 'Content-Type': 'application/json' }, body: opt.body ? JSON.stringify(opt.body) : undefined }); } catch { throw Object.assign(new Error('서버에 연결할 수 없습니다 — 서버가 꺼져 있거나 네트워크가 끊겼습니다. 운영 주소에서 다시 시도하세요.'), { status: 0 }); }
   const j = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(j.error || r.status), { status: r.status }); return j;
@@ -32,7 +32,7 @@ let USER = null, PAGE = 'dash', CAL = new Date(new Date().getFullYear(), new Dat
 const NAV = [
   ['', '대시보드'], ['dash', '대시보드'],
   ['grp', '콘텐츠 제작'], ['img', '이미지 생성'], ['vid', '영상 생성'], ['lib', '라이브러리'],
-  ['grp', '소셜미디어 관리'], ['cal', '캘린더·캠페인'], ['inbox', 'VOC 통합 수신함'], ['report', '성과 리포트'], ['comp', '경쟁사 모니터링'],
+  ['grp', '소셜미디어 관리'], ['cal', '캘린더·캠페인'], ['comp', '경쟁사 모니터링'],
   ['grp', '인플루언서'], ['ifind', '인플루언서 발굴·등록'], ['icamp', '컨택·시딩 관리'],
   ['grp', '평판'], ['rep', '리뷰 모니터링'],
   ['grp', '관리', 'staff'], ['admin', '관리'],
@@ -195,24 +195,6 @@ function vCal() {
   <div class="grid g2"><div class="card"><h3>일정 추가</h3><form class="list" data-form="evadd"><div class="row"><input type="date" id="e_d" value="${ymd(today())}" style="width:auto"><select id="e_c" style="width:auto"><option>네이버 블로그</option><option>카카오톡</option><option>인스타그램</option><option>스토어</option></select></div><input id="e_t" placeholder="콘텐츠/캠페인 제목" required><button class="btn primary">추가</button></form></div>
   <div class="card"><h3>AI 시즌별 소재 전략 추천</h3><div class="list">${sug.map(s => `<div class="item"><b>${s[0]}월 · ${s[1]}</b><span>${s[2]}</span><span class="muted">키워드: ${esc(brandKwOpts().slice(0, 2).join(', '))}${comp.length ? ' / 경쟁사 참고: ' + esc(comp.slice(0, 2).join(', ')) : ''}</span><div><button class="btn sm" data-act="evsug" data-m="${s[0]}" data-t="${esc(s[1])}">캘린더에 추가</button></div></div>`).join('')}</div><p class="note">경쟁사·트렌드 크롤링 결과 연동 시 추천이 자동 갱신됩니다(현재 규칙 기반).</p></div></div>`;
 }
-function inboxMsgs() {
-  const r = rng('inbox' + curBrand()), ch = ['인스타 댓글', '인스타 DM', '블로그 댓글'], txt = ['제품 결함이 있어요 교환 부탁드립니다', '매장 직원이 불친절했어요', '배송이 지연되고 있는데 언제 오나요?', '디자인 너무 예뻐요 재입고 언제인가요?', '가격이 부담되는데 할인 계획 있나요?', '설치 만족합니다 감사해요', '환불하고 싶습니다 소비자원에 신고할게요', '체험존 운영시간이 궁금합니다'];
-  return Array.from({ length: 12 }, (_, i) => { const t = pick(r, txt), urgent = /결함|불친절|지연|환불|소비자원/.test(t); return { id: 'm' + i, ch: pick(r, ch), user: '@user' + Math.floor(r() * 9000), t, urgent, pos: /예뻐|만족|감사/.test(t), who: S.assignees[i % S.assignees.length] }; });
-}
-function vInbox() {
-  const ms = inboxMsgs(), f = sub('inf', 'all');
-  const list = ms.filter(m => f === 'all' || (f === 'urgent' && m.urgent));
-  return `<div class="card"><h3>통합 수신함 (인스타 댓글/DM · 블로그 댓글)</h3>${tabs('inf', [['all', '전체'], ['urgent', '긴급 VOC']], f)}
-  <div class="list" style="margin-top:10px">${list.map(m => { const st = S.inboxState[m.id]; return `<div class="item"><div class="row"><span class="tag">${m.ch}</span><b>${m.user}</b><span class="tag ${m.urgent ? 'bad' : m.pos ? 'ok' : ''}">${m.urgent ? '클레임/긴급' : m.pos ? '긍정' : '중립'}</span><span class="muted">담당: ${m.urgent ? m.who + ' (자동 할당)' : '-'}</span>${st ? `<span class="tag ok">${st}</span>` : ''}</div><span>${esc(m.t)}</span>${m.urgent && !st ? `<div class="row"><button class="btn sm" data-act="notify" data-id="${m.id}" data-ch="Slack">Slack 알림</button><button class="btn sm" data-act="notify" data-id="${m.id}" data-ch="카카오톡">카카오톡 알림</button></div>` : ''}</div>`; }).join('')}</div></div>
-  <div class="card"><h3>알림 발송 기록</h3>${S.noti.length ? S.noti.slice(0, 8).map(n => `<div class="note">${n}</div>`).join('') : '<p class="muted">없음</p>'}<p class="note">실제 알림은 관리 › 알림 연동에 Slack Webhook · 카카오 알림톡 키를 설정한 서버에서 발송합니다. 여기서는 기록만 남깁니다.</p></div>`;
-}
-function vReport() {
-  const b = curBrand(), r = rng('rep' + b), rows = ['네이버 블로그', '카카오톡', '인스타그램'].map(c => ({ c, reach: Math.floor(20000 + r() * 90000), save: Math.floor(300 + r() * 2500), share: Math.floor(100 + r() * 900), cm: Math.floor(80 + r() * 700), cp: Math.floor(40 + r() * 400), link: Math.floor(200 + r() * 2200) }));
-  const best = rows.slice().sort((a, b2) => b2.cp - a.cp)[0], tot = sum(rows, x => x.reach);
-  return `<div class="card"><h3>월간 성과 리포트 — ${esc(brandName(b))} · 2026년 11월</h3>${table(['채널', '도달', '저장', '공유', '댓글', 'O2O 쿠폰 전환', '링크 클릭'], rows.map(x => [x.c, fmt(x.reach), fmt(x.save), fmt(x.share), fmt(x.cm), fmt(x.cp), fmt(x.link)]))}
-  <h4>AI 인사이트 · 차월 채널 성장 전략</h4><div class="list"><div class="item">총 도달 ${fmt(tot)}. 쿠폰 전환 최고 채널은 <b>${best.c}</b> (${fmt(best.cp)}건) — 12월 예산·게시 빈도를 우선 배분.</div><div class="item">저장·공유 비율이 높은 포맷(카드뉴스 4컷)을 주 2회로 확대하고, 연말 선물 키워드와 결합.</div><div class="item">댓글 문의가 많은 주제(재입고·운영시간)는 고정 FAQ 게시물로 선제 대응.</div></div>
-  <div class="row" style="margin-top:10px"><button class="btn primary" data-act="print">PDF로 저장 / 인쇄</button></div><p class="note">매 월초 자동 생성은 채널 API(Meta Graph, 네이버) 연동 후 서버 스케줄러로 구현합니다. 현재 수치는 샘플입니다.</p></div>`;
-}
 function vComp() {
   const cs = S.competitors, sel = sub('cmp', cs[0] ? cs[0].name : '');
   if (!cs.length) return '<div class="card"><p>등록된 경쟁사가 없습니다. <b>관리 › 경쟁사 링크</b>에서 등록하세요 (최대 10개).</p></div>';
@@ -254,6 +236,7 @@ const pfTag = pf => `<span class="tag">${esc(PFN[pf || 'instagram'] || pf)}</spa
 const atU = (pf, u) => (pf === 'youtube' && String(u).startsWith('@')) || /^UC/.test(u) ? u : '@' + u;
 const fmtN = v => v == null ? '-' : fmt(v);
 const DEFAULT_ICATS = [['뷰티', '뷰티스타그램,메이크업,화장품추천,스킨케어'], ['패션', '패션스타그램,데일리룩,오오티디,코디'], ['식품', '먹스타그램,맛스타그램,요리스타그램,레시피'], ['가구', '인테리어,집스타그램,홈스타일링,가구추천'], ['반려동물', '멍스타그램,냥스타그램,반려견,반려묘'], ['생활주방', '살림스타그램,주방용품,살림템,주방템'], ['가전디지털', '가전추천,테크리뷰,전자기기,언박싱'], ['스포츠', '운동스타그램,헬스타그램,러닝,골프스타그램'], ['건강', '건강관리,다이어트,홈트,건강스타그램'], ['건기식', '영양제,영양제추천,건강기능식품,유산균'], ['선물', '선물추천,집들이선물,생일선물,선물스타그램'], ['자동차', '카스타그램,자동차,신차,드라이브'], ['문구', '문구스타그램,다꾸,문구덕후,필기'], ['교육', '공부스타그램,엄마표영어,영어공부,교육'], ['B2B', '마케팅,스타트업,창업,사업가'], ['여행', '여행스타그램,여행에미치다,국내여행,호캉스'], ['유아어린이', '육아스타그램,육아맘,아기스타그램,육아템'], ['주얼리', '주얼리,반지스타그램,데일리주얼리,액세서리'], ['병의원', '피부과,성형외과,치과,병원'], ['그 외', '일상,데일리,소통,인플루언서']].map(([name, tags], i) => ({ id: 'c' + i, name, tags: tags.split(',') }));
+const htUsed7 = () => { const H = (S.htag && S.htag.used) || {}, cut = Date.now() - 7 * 864e5; return Object.keys(H).filter(t => Date.parse(H[t]) > cut); };
 const icats = () => (S.icats && S.icats.length ? S.icats : DEFAULT_ICATS);
 const catDb = (id, mk) => (S.idb && S.idb[id]) || (mk ? ((S.idb ||= {})[id] = { rows: [], queue: [], seen: [], at: '' }) : { rows: [], queue: [], seen: [], at: '' });
 function catHtml(cat, db, have, b, min) {
@@ -261,7 +244,7 @@ function catHtml(cat, db, have, b, min) {
   return `<div class="row" style="margin-top:6px"><button class="btn primary" data-act="catrun" data-id="${cat.id}" ${srv && !run ? '' : 'disabled'}>${run ? '찾는 중…' : D.at ? '더 찾기' : cat.name + ' 인플루언서 찾기'}</button>
    <span class="muted">${D.at ? `마지막 수집 ${esc(D.at)} · 확인한 계정 ${fmt(D.seen.length)}개 · 남은 후보 ${fmt(D.queue.length)}개${D.used && D.used.length ? ' · 출처 ' + esc(D.used.join(' · ')) : ''}` : '아직 수집 전입니다.'}</span></div>
   ${D.notes && D.notes.length ? `<div class="bad-box">${D.notes.map(n => '⚠ ' + esc(n)).join('<br>')}</div>` : ''}
-  ${D.need ? `<div class="bad-box">⚠ 자동 수집 출처가 연동되지 않았습니다. <b>네이버 개발자센터 › 내 애플리케이션 › API 설정 › 사용 API에 「검색」 추가</b> 하면 바로 수집됩니다 (키는 이미 서버에 있음). 인스타그램 해시태그 인기 게시물까지 쓰려면 META_ACCESS_TOKEN · IG_USER_ID. 그동안은 아래 해시태그에서 찾은 계정을 「이 업종에 직접 추가」하세요.</div>` : ''}
+  ${D.need || (srv && !(S.apis || {}).igmeta) ? `<div class="bad-box">⚠ 인스타그램 해시태그 API(Meta)가 아직 연동되지 않았습니다. <a data-act="go" data-p="admin" style="cursor:pointer">관리 › API 연동</a>의 설정 방법대로 서버 비밀값 META_ACCESS_TOKEN · IG_USER_ID를 넣으면 이 버튼으로 바로 수집됩니다. 그동안은 아래 해시태그에서 찾은 @계정을 「이 업종에 직접 추가」하세요.</div>` : ''}
   ${rows.length ? table(['순위', '계정', '팔로워', '게시물', '참여율', '대표 게시물', '출처', ''], rows.map((x, i) => [i + 1,
     `<a target="_blank" rel="noopener" href="${igUrl(x.username)}"><b>@${esc(x.username)}</b> ↗</a>${x.name ? `<br><small class="muted">${esc(x.name)}</small>` : ''}`,
     `<b>${fmt(x.followers)}</b>`, fmtN(x.mediaCount), x.er ? pct(x.er, 2) : '-',
@@ -277,7 +260,7 @@ function vIfind() {
   const bsel = curBrand() === 'all' ? S.brands[0].id : curBrand(), list = curInfl().map(r => ({ ...r, score: iScore(r, goal) })).filter(r => r.followers >= min).sort((a, b) => b.score - a.score);
   const srv = MODE === 'server', db = sub('igb2', bsel), have = new Set((S.influencers || []).map(r => inflKey(r.b, r.pf, r.u)));
   return `<div class="card"><h3>① 업종별 인스타그램 인플루언서 — 팔로워 많은 순</h3>
-  <p class="note">업종을 고르면 그 업종의 실제 인스타그램 인플루언서를 찾아 팔로워가 많은 순으로 보여 줍니다. 후보는 네이버 검색(업종 인플루언서 소개 글 속 인스타그램 계정)과 인스타그램 해시태그 인기 게시물에서 모으고, 팔로워·게시물 수는 인스타그램 공개 프로필에서 실제로 확인합니다. 찾은 결과는 업종별로 저장되어 「더 찾기」를 누를수록 쌓입니다. 업종은 <a data-act="go" data-p="admin" style="cursor:pointer">관리 › 인플루언서 업종</a>에서 추가·수정합니다.</p>
+  <p class="note">업종을 고르면 그 업종 해시태그(관리 › 인플루언서 업종)의 <b>인스타그램 인기 게시물</b>을 공식 API로 가져와 작성자를 확인하고, 각 계정의 실제 팔로워·게시물 수를 확인해 팔로워가 많은 순으로 보여 줍니다. 결과는 업종별로 저장되어 「더 찾기」를 누를수록 쌓입니다. ${srv ? `해시태그 검색 한도: 최근 7일 <b>${htUsed7().length}</b>/30개 (인스타그램 정책, 같은 해시태그는 다시 세지 않음)` : ''}</p>
   <div class="row">${C.map(c => `<button class="btn sm ${c.id === cat.id ? 'on' : ''}" data-act="sub" data-k="icat" data-v="${c.id}">${esc(c.name)}${catDb(c.id).rows.length ? ` <small>${catDb(c.id).rows.filter(r => !r.hide && r.followers >= cmin).length}</small>` : ''}</button>`).join('')}</div>
   <div class="row" style="margin-top:8px"><label class="inline">최소 팔로워<select data-sel="icmin">${[1000, 5000, 10000, 30000, 50000, 100000].map(g => `<option value="${g}" ${g === cmin ? 'selected' : ''}>${fmt(g)}</option>`).join('')}</select></label>
    <label class="inline">목적<select data-sel="ig">${['리뷰', '공동구매', 'PPL'].map(g => `<option ${g === goal ? 'selected' : ''}>${g}</option>`).join('')}</select></label><label class="inline">등록 브랜드<select data-sel="igb2">${S.brands.map(x => `<option value="${x.id}" ${x.id === db ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>${srv ? '' : '<span class="muted">백엔드 서버에서만 동작합니다</span>'}</div>
@@ -419,7 +402,16 @@ function vAdmin() {
   const b = S.brands, sb = sub('ab', b[0].id), cur = b.find(x => x.id === sb) || b[0];
   const API = [['naver', '네이버 (검색광고·블로그)'], ['google', 'Google Ads'], ['meta', 'Meta (Graph / 광고)'], ['ga4', 'GA4'], ['higgs', '힉스필드 (이미지·영상 생성)'], ['slack', 'Slack Webhook'], ['kakao', '카카오 알림톡']];
   return `<div class="grid g2"><div class="card"><h3>① 브랜드 등록</h3>${b.map(x => `<div class="row"><b>${esc(x.name)}</b>${DEFAULT_BRANDS.some(d => d.id === x.id) ? '' : `<button class="btn sm" data-act="brdel" data-id="${x.id}">삭제</button>`}</div>`).join('')}<form class="row" data-form="bradd"><input id="bn" placeholder="브랜드명 (예: Bose)" required><button class="btn primary">등록</button></form></div>
-  <div class="card"><h3>② API 연동</h3><p class="note">비밀 키는 이 화면에 저장하지 않습니다. 서버 환경변수로 설정하고, 여기서는 연동 상태만 표시합니다. (OAuth/키 교환은 백엔드 구현 필요)</p>${API.map(([k, l]) => `<div class="row"><span style="width:200px">${l}</span><button class="btn sm ${S.apis[k] ? 'on' : ''}" data-act="api" data-k="${k}">${S.apis[k] ? '연동됨' : '연동 대기'}</button></div>`).join('')}</div></div>
+  <div class="card"><h3>② API 연동</h3><p class="note">비밀 키는 이 화면에 저장하지 않습니다. 서버 환경변수로 설정하고, 여기서는 연동 상태만 표시합니다. (OAuth/키 교환은 백엔드 구현 필요)</p>${API.map(([k, l]) => `<div class="row"><span style="width:200px">${l}</span><button class="btn sm ${S.apis[k] ? 'on' : ''}" data-act="api" data-k="${k}">${S.apis[k] ? '연동됨' : '연동 대기'}</button></div>`).join('')}
+  <div class="item" style="margin-top:10px"><div class="row"><b>인스타그램 해시태그 API (인플루언서 업종별 수집)</b><span class="tag ${S.apis.igmeta ? 'ok' : 'warn'}">${S.apis.igmeta ? '키 있음' : '미연동'}</span>${MODE === 'server' ? '<button class="btn sm" data-act="metacheck">연동 확인</button>' : ''}</div>
+   ${SUB.metachk ? `<div class="${SUB.metachk.ok ? 'ok-box' : 'bad-box'}">${SUB.metachk.ok ? `✔ @${esc(SUB.metachk.username)} (팔로워 ${fmt(SUB.metachk.followers)}) 계정으로 연결됨 · API ${esc(SUB.metachk.version)} · 게시물 작성자 확인(oEmbed): ${SUB.metachk.oembed === 'ok' ? '가능' : esc(SUB.metachk.oembed) + ' → META_OEMBED_TOKEN(앱ID|클라이언트 토큰) 필요'}` : '✕ ' + esc(SUB.metachk.error)}</div>` : ''}
+   <details><summary class="muted">설정 방법</summary><ol class="note" style="margin:6px 0 0 18px;padding:0">
+    <li>우리 인스타그램 계정을 <b>비즈니스(또는 크리에이터) 계정</b>으로 바꾸고 Facebook 페이지에 연결합니다.</li>
+    <li>developers.facebook.com › 앱 만들기(비즈니스) › 제품에 <b>Facebook 로그인 · Instagram Graph API</b>를 추가합니다.</li>
+    <li>권한 instagram_basic · pages_show_list · pages_read_engagement · business_management, 기능 <b>Instagram Public Content Access</b>(해시태그 검색)와 <b>oEmbed Read</b>(게시물 작성자 확인)를 켭니다. 앱 관리자 본인 계정으로 쓰면 앱 검수 없이 됩니다.</li>
+    <li>비즈니스 관리자 › 시스템 사용자에서 위 권한으로 <b>만료 없는 토큰</b>을 발급합니다 (Graph API 탐색기 토큰은 60일 뒤 만료).</li>
+    <li>Graph API 탐색기에서 <code>me/accounts?fields=instagram_business_account</code> 로 <b>인스타그램 비즈니스 계정 ID</b>를 확인합니다.</li>
+    <li>studio/worker 폴더에서 <code>npx wrangler secret put META_ACCESS_TOKEN</code>, <code>npx wrangler secret put IG_USER_ID</code> 를 실행해 값을 넣고, 이 화면에서 「연동 확인」을 누릅니다. 작성자 확인이 안 되면 <code>META_OEMBED_TOKEN</code>에 「앱ID|클라이언트 토큰」을 넣습니다.</li></ol></details></div></div></div>
   <div class="card"><h3>③ 플랫폼 등록 · ④ 핵심 키워드 — ${tabs('ab', b.map(x => [x.id, x.name]), cur.id)}</h3>
   <div class="grid g2"><div class="list"><h4>채널 링크 (자동화 업로드 대상)</h4>${['website', ...CONTENT_PLATFORMS].map(p => `<label>${p}<input data-act="plat" data-b="${cur.id}" data-p="${p}" value="${esc((S.platforms[cur.id] || {})[p] || '')}" placeholder="https://"></label>`).join('')}</div>
   <div class="list"><h4>핵심 키워드</h4><div class="row">${cur.kw.map((k, i) => `<span class="tag">${esc(k)} <a data-act="kwdel" data-b="${cur.id}" data-i="${i}" style="cursor:pointer">✕</a></span>`).join('')}</div><form class="row" data-form="kwadd" data-b="${cur.id}"><input id="nk" placeholder="키워드 추가" required><button class="btn primary">추가</button></form>
@@ -433,7 +425,7 @@ function vAdmin() {
 }
 
 // ---------- 라우팅/렌더 ----------
-const VIEWS = { dash: vDash, img: vImg, vid: vVid, lib: vLib, cal: vCal, inbox: vInbox, report: vReport, comp: vComp, ifind: vIfind, icamp: vIcamp, rep: vRep, admin: vAdmin };
+const VIEWS = { dash: vDash, img: vImg, vid: vVid, lib: vLib, cal: vCal, comp: vComp, ifind: vIfind, icamp: vIcamp, rep: vRep, admin: vAdmin };
 function render() {
   if (USER.role === 'client' && PAGE === 'admin') PAGE = 'dash';
   const bs = USER.role === 'client' ? S.brands.filter(b => USER.brands.includes(b.id)) : S.brands;
@@ -458,7 +450,6 @@ const ACT = {
   calp: () => { CAL = new Date(CAL.getFullYear(), CAL.getMonth() - 1, 1); render(); }, caln: () => { CAL = new Date(CAL.getFullYear(), CAL.getMonth() + 1, 1); render(); },
   evdel: e => { S.events = S.events.filter(x => x.id !== e.dataset.id); save(); render(); },
   evsug: e => { S.events.push({ id: 'e' + Date.now(), d: ymd(new Date(CAL.getFullYear(), +e.dataset.m - 1, 15)), ch: '인스타그램', t: e.dataset.t }); save(); toast('추가됨'); render(); },
-  notify: e => { const m = inboxMsgs().find(x => x.id === e.dataset.id); S.noti.unshift(`${new Date().toLocaleTimeString('ko-KR')} [${e.dataset.ch}] ${m.who}에게 긴급 VOC 알림 — ${m.t}`); S.inboxState[m.id] = e.dataset.ch + ' 알림 완료'; if (MODE === 'server') api('notify', { method: 'POST', body: { channel: e.dataset.ch, text: `[긴급 VOC] ${m.who} 담당 — ${m.ch} ${m.user}: ${m.t}` } }).then(() => toast(e.dataset.ch + ' 실제 발송 완료'), er => toast(e.dataset.ch + ' 발송 불가: ' + er.message + ' (기록만 저장)')); save(); render(); },
   addcamp: e => { const x = INFL.find(i => i.id == e.dataset.id); if (S.camps.some(c => c.iid == x.id)) return toast('이미 추가됨'); S.camps.push({ id: 'c' + Date.now(), iid: x.id, name: x.name, goal: e.dataset.g, step: 0, due: ymd(new Date(today().getTime() + 14 * 864e5)), log: [`${x.name} 제안서 발송(모의)`] }); save(); toast('캠페인에 추가'); },
   campnext: e => { const c = S.camps.find(x => x.id === e.dataset.id); c.step++; (c.log ||= []).push(`${c.name} → ${CSTEP[c.step]}`); save(); render(); },
   campdue: e => { S.camps.find(x => x.id === e.dataset.id).due = e.value; save(); render(); },
@@ -491,12 +482,17 @@ const ACT = {
   repre: e => { const r = S.rep.find(x => x.id === e.dataset.id); if (r) { toast('다시 수집 중…'); repCollect([r.input || r.url], r.b, r.id); } },
   represync: () => { const its = repItems(curBrand()); if (!its.length) return; toast(its.length + '개 링크 다시 수집 중…'); (async () => { for (const r of its) await repCollect([r.input || r.url], r.b, r.id); })(); },
   repmore: () => { SUB.rn = sub('rn', 40) + 40; render(); },
-  catrun: async e => { const cat = icats().find(c => c.id === e.dataset.id); if (!cat || SUB.catRun) return; const D = catDb(cat.id, true); SUB.catRun = cat.id; render();
-    try { const j = await api('ig/category', { method: 'POST', body: { cat: cat.name, tags: cat.tags, min: 0, queue: D.queue, skip: D.seen.concat(D.rows.map(r => '@' + r.username)) } });
+  catrun: async e => { const cat = icats().find(c => c.id === e.dataset.id); if (!cat || SUB.catRun) return; const D = catDb(cat.id, true), HT = (S.htag ||= {}), u7 = htUsed7();
+    let tags = []; if (D.queue.length < 20 && cat.tags.length) { const n = cat.tags.length, ti = D.ti || 0; for (let k = 0; k < n && tags.length < 2; k++) { const t = cat.tags[(ti + k) % n].replace(/^#/, ''); if (u7.includes(t) || u7.length + tags.filter(x => !u7.includes(x)).length < 30) tags.push(t); } D.ti = (ti + Math.max(1, tags.length)) % n; }
+    if (!tags.length && !D.queue.length && (S.apis || {}).igmeta) return toast('해시태그 검색 한도(7일 30개)를 모두 썼습니다. 며칠 뒤 다시 시도하거나 이미 쓴 해시태그를 업종에 넣으세요');
+    SUB.catRun = cat.id; render();
+    try { const j = await api('ig/category', { method: 'POST', body: { cat: cat.name, tags, tagIds: HT.ids || {}, queue: D.queue, skip: D.seen.concat(D.rows.map(r => '@' + r.username)) } });
+      HT.ids = { ...(HT.ids || {}), ...(j.tagIds || {}) }; HT.used ||= {}; (j.usedTags || []).forEach(t => HT.used[t] = new Date().toISOString());
       if (j.need && !(j.rows || []).length) { D.need = true; D.notes = j.notes; } else { D.need = false; mergeCat(D, j.rows); D.queue = j.queue || []; D.seen = [...new Set(D.seen.concat(j.checked || []))].slice(-2000); D.used = j.used; D.notes = j.notes; D.at = new Date().toLocaleString('ko-KR');
         toast(cat.name + ': 계정 ' + (j.checked || []).length + '개 확인 → ' + j.rows.filter(r => r.followers >= +sub('icmin', 10000)).length + '명 추가' + (j.queue && j.queue.length ? ' · 남은 후보 ' + j.queue.length + '개' : '')); }
     } catch (er) { toast('수집 실패: ' + er.message); }
     SUB.catRun = null; save(); render(); },
+  metacheck: async () => { toast('Meta 연동 확인 중…'); try { SUB.metachk = await api('ig/metacheck'); } catch (er) { SUB.metachk = { ok: false, error: er.message }; } render(); },
   catadd: e => { const D = catDb(e.dataset.c), x = D.rows.find(r => r.username === e.dataset.u), cat = icats().find(c => c.id === e.dataset.c), b = sub('igb2', curBrand() === 'all' ? S.brands[0].id : curBrand()); if (!x) return;
     if ((S.influencers || []).some(r => inflKey(r.b, r.pf, r.u) === inflKey(b, 'instagram', x.username))) return toast('이미 등록된 계정입니다');
     (S.influencers ||= []).push(newInfl({ pf: 'instagram', ...x }, b, { cat: cat ? cat.name : '' })); save(); toast('@' + x.username + ' 후보 등록'); render(); },

@@ -32,7 +32,7 @@ node studio/server.js
 | `STUDIO_DATA_FILE` | 상태 저장 파일 (기본 `data/studio.json`). Render 무료 플랜은 디스크가 초기화되므로 유료 디스크 또는 DB 필요 |
 | `NAVER_SEARCHAD_KEY` / `_SECRET` / `_CUSTOMER` | 검색량 조회 (네이버 검색광고 키워드 도구) — 구현됨 |
 | `IG_USER_ID` (+ `META_ACCESS_TOKEN`) | 인스타그램 계정 자동 분석·해시태그 인기게시물. 우리 쪽 인스타그램 비즈니스 계정 ID와 `instagram_basic`·`pages_read_engagement` 권한 토큰 필요. 대상은 공개 비즈니스/크리에이터 계정 |
-| `SLACK_WEBHOOK_URL` | 긴급 VOC Slack 알림 — 구현됨 |
+| `SLACK_WEBHOOK_URL` | Slack 알림 (서버 `/api/notify`). VOC 통합 수신함 화면은 삭제되어 현재 화면에서는 쓰지 않음 |
 | `HIGGSFIELD_API_KEY` | 이미지·영상 생성 — 어댑터 자리만 있음 (`/api/generate/:kind`) |
 | `GOOGLE_ADS_DEVELOPER_TOKEN`, `META_ACCESS_TOKEN`, `GA4_PROPERTY_ID`, `KAKAO_ALIMTALK_KEY` | 연동 상태 표시만 구현, 데이터 수집은 미구현 |
 
@@ -58,7 +58,8 @@ node studio/server.js
 
 ## 인플루언서 발굴·등록 · 컨택 발송 (`studio/worker/sns.mjs` · `ig.mjs`)
 
-- **업종별 인스타그램 인플루언서 (팔로워순)**: 업종(관리 › 인플루언서 업종에서 추가·수정, 기본 20개)을 고르면 네이버 검색(업종 인플루언서 소개 글 속 인스타그램 링크·@계정)과 인스타그램 해시태그 인기 게시물(Graph API)에서 후보를 모으고, 공개 프로필로 실제 팔로워를 확인해 팔로워순으로 보여 줍니다 (`POST /api/ig/category`). 결과는 업종별로 저장(`idb`)되어 「더 찾기」마다 다음 후보를 확인하며 쌓입니다. 자동 수집 출처가 없을 때는 계정·게시물 링크를 「이 업종에 직접 추가」로 넣을 수 있습니다.
+- **업종별 인스타그램 인플루언서 (팔로워순)**: 업종(관리 › 인플루언서 업종, 기본 20개)의 해시태그로 **인스타그램 해시태그 인기 게시물**(Meta Graph API `ig_hashtag_search` · `top_media`)을 가져와 게시물 작성자를 공식 oEmbed(`instagram_oembed`)로 확인하고, 팔로워·게시물·최근 게시물 반응은 Business Discovery로 확인해 팔로워순으로 보여 줍니다 (`POST /api/ig/category`). 결과는 업종별로 저장(`idb`)되어 「더 찾기」마다 쌓이고, 해시태그 ID와 최근 7일 사용 해시태그(인스타그램 한도 7일 30개)는 `htag`에 저장해 같은 해시태그는 다시 세지 않습니다. 연동 확인: 관리 › API 연동 › 「연동 확인」(`GET /api/ig/metacheck`).
+- **주의**: 인스타그램은 Cloudflare 서버의 공개 페이지 요청에 429(요청 제한)로 응답합니다. 그래서 운영(Worker)에서는 공개 페이지 대신 공식 API(Business Discovery · oEmbed)로만 계정을 확인하며, 비즈니스·크리에이터 계정만 팔로워 확인이 됩니다 (개인 계정은 확인 불가로 제외).
 - **링크로 계정 찾기**: 5개 채널의 게시물·영상·프로필 링크를 붙여넣으면 키 없이 바로 실제 계정 정보를 가져옵니다 (`POST /api/sns/resolve`, 작성자 자동 확인).
 - **발송** (컨택·시딩 관리 › 메시지 템플릿 편집 오른쪽 위 「발송」): 이메일은 Brevo API로 실제 발송, 인스타 DM은 Messenger Platform for Instagram API로 발송합니다. 인스타그램 정책상 API DM은 상대가 먼저 메시지를 보낸 계정에 24시간 안에만 가능하므로, 처음 연락하는 계정은 「DM 열기」(개인화 문구 복사 + ig.me DM 창) 후 「보냄 처리」합니다. 발송하면 상태가 컨택함으로 바뀌고 3일 뒤 팔로업 예정일이 잡힙니다.
 
@@ -68,6 +69,7 @@ node studio/server.js
 | 검색어 검색 — 유튜브 (구독자·조회수 정확) | `YOUTUBE_API_KEY` (Google Cloud, 무료 할당량) |
 | 검색어 검색 — X | `X_BEARER_TOKEN` (X API 유료 요금제) |
 | 검색어 검색 — 스레드 | `THREADS_ACCESS_TOKEN` (threads_keyword_search · threads_profile_discovery) |
+| 업종별 인플루언서 — 게시물 작성자 확인 | `META_OEMBED_TOKEN` (선택, `앱ID\|클라이언트 토큰`. oEmbed Read 기능) |
 | 검색어 검색 — 인스타 해시태그 | `META_ACCESS_TOKEN` · `IG_USER_ID` |
 | 이메일 발송 | `BREVO_API_KEY` · `MAIL_FROM` (선택 `MAIL_FROM_NAME` · `MAIL_REPLY_TO`) |
 | 인스타 DM API | `META_PAGE_TOKEN` · `FB_PAGE_ID` (권한 `instagram_manage_messages`) |

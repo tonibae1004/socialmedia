@@ -36,10 +36,10 @@ const DEFAULT_STATE = {
     { id: 'bo', name: 'Bang & Olufsen (B&O)', kw: ['뱅앤올룹슨', '베오플레이', '프리미엄 스피커'] },
     { id: 'bw', name: 'Bowers & Wilkins', kw: ['바워스앤윌킨스', '헤드폰 추천', '하이파이 스피커'] },
   ],
-  platforms: {}, adAccounts: {}, influencers: [], tpl: null, competitors: [], lib: [], events: [], kwHist: [], camps: [], ugc: {}, social: {}, thr: 2, assignees: ['김담당', '이담당', '박담당'], noti: [], inboxState: {}, rep: [], icats: [], idb: {},
+  platforms: {}, adAccounts: {}, influencers: [], tpl: null, competitors: [], lib: [], events: [], kwHist: [], camps: [], ugc: {}, social: {}, thr: 2, assignees: ['김담당', '이담당', '박담당'], noti: [], inboxState: {}, rep: [], icats: [], idb: {}, htag: {},
 };
 const STAFF_KEYS = Object.keys(DEFAULT_STATE);
-const CLIENT_KEYS = ['influencers', 'tpl', 'lib', 'events', 'camps', 'ugc', 'noti', 'inboxState', 'kwHist', 'rep', 'idb']; // 고객사가 쓸 수 있는 키
+const CLIENT_KEYS = ['influencers', 'tpl', 'lib', 'events', 'camps', 'ugc', 'noti', 'inboxState', 'kwHist', 'rep', 'idb', 'htag']; // 고객사가 쓸 수 있는 키
 let state = (() => { try { return { ...DEFAULT_STATE, ...JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')) }; } catch { return JSON.parse(JSON.stringify(DEFAULT_STATE)); } })();
 const remote = () => global.__studioRemote && global.__studioRemote.ok ? global.__studioRemote : null;
 const rTimers = {};
@@ -111,8 +111,9 @@ const INTEGRATIONS = {
 const igMod = import('./worker/ig.mjs'), snsMod = import('./worker/sns.mjs');
 app.get('/api/integrations', auth, async (req, res) => res.json({ ...(await igMod).igCaps(process.env), ...(await snsMod).snsCaps(process.env), ...Object.fromEntries(Object.entries(INTEGRATIONS).map(([k, f]) => [k, f()])) }));
 // ---------- 인스타그램 발굴(검색어·링크 → 실제 계정) · 발송 (Worker와 같은 모듈) ----------
-app.post('/api/ig/resolve', auth, async (req, res) => { try { res.json(await (await igMod).igResolve((req.body || {}).links)); } catch (e) { res.status(502).json({ error: e.message }); } });
+app.post('/api/ig/resolve', auth, async (req, res) => { try { res.json(await (await igMod).igResolve((req.body || {}).links, '링크', 12, process.env)); } catch (e) { res.status(502).json({ error: e.message }); } });
 app.get('/api/ig/discover', auth, async (req, res) => { try { res.json(await (await igMod).igDiscover(req.query.q, process.env)); } catch (e) { res.status(400).json({ error: e.message }); } });
+app.get('/api/ig/metacheck', auth, async (req, res) => res.json(await (await igMod).metaCheck(process.env)));
 app.post('/api/ig/category', auth, async (req, res) => { try { res.json(await (await igMod).igCategory(req.body || {}, process.env)); } catch (e) { res.status(400).json({ error: e.message }); } });
 app.post('/api/sns/resolve', auth, async (req, res) => { try { res.json(await (await snsMod).snsResolve((req.body || {}).links, process.env)); } catch (e) { res.status(502).json({ error: e.message }); } });
 app.get('/api/sns/discover', auth, async (req, res) => { try { res.json(await (await snsMod).snsDiscover(req.query.q, req.query.ch || 'instagram', process.env)); } catch (e) { res.status(400).json({ error: e.message }); } });

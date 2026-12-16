@@ -35,17 +35,66 @@ async function profile(user) {
   return { username: user, name: (/^(.*?)\s*\(@/.exec(unent(p.title)) || [])[1] || '', followers: m ? num(m[1]) : 0, follows: m ? num(m[2]) : 0, mediaCount: m ? num(m[3]) : 0, avatar: p.image || '', url: IG + user + '/' };
 }
 
+// ---------- Meta Graph API (인스타그램 비즈니스 계정 · Facebook 로그인 방식) ----------
+export const metaOn = env => !!(env.META_ACCESS_TOKEN && env.IG_USER_ID);
+const GV = env => env.META_API_VERSION || 'v24.0';
+function metaErr(e = {}) {
+  const m = e.error_user_msg || e.message || 'Meta API 오류';
+  if (e.code === 190) return '토큰이 만료되었거나 잘못되었습니다 — META_ACCESS_TOKEN을 다시 발급해 넣으세요 (' + m + ')';
+  if (e.code === 4 || e.code === 17 || e.code === 32 || e.code === 613) return 'Meta API 호출 한도를 넘었습니다. 잠시 후 다시 시도하세요';
+  if (/hashtag/i.test(m) && /30|limit|maximum/i.test(m)) return '해시태그 검색 한도(7일 30개)를 넘었습니다 — 이미 쓴 해시태그로 다시 찾거나 며칠 뒤 시도하세요';
+  if (e.code === 10 || e.code === 200 || e.code === 100 && /permission/i.test(m)) return '권한이 부족합니다 (instagram_basic · Instagram Public Content Access 필요): ' + m;
+  return m;
+}
+async function graph(path, env) {
+  const r = await fetch(`https://graph.facebook.com/${GV(env)}/${path}`, { headers: { Authorization: 'Bearer ' + env.META_ACCESS_TOKEN } }), j = await r.json().catch(() => ({}));
+  if (!r.ok || j.error) throw Object.assign(new Error(metaErr(j.error)), { meta: j.error || {} });
+  return j;
+}
+// 다른 비즈니스·크리에이터 계정의 공식 프로필·최근 게시물 (개인 계정은 조회 불가 → 공개 프로필로 대체)
+export async function bizDiscovery(user, env) {
+  const f = `business_discovery.username(${user}){username,name,biography,followers_count,follows_count,media_count,profile_picture_url,media.limit(12){like_count,comments_count,timestamp,permalink,caption}}`;
+  const bd = (await graph(`${env.IG_USER_ID}?fields=${encodeURIComponent(f)}`, env)).business_discovery, media = (bd.media && bd.media.data) || [], fl = bd.followers_count || 0;
+  const recent = media.map(x => ({ url: x.permalink, likes: x.like_count ?? null, comments: x.comments_count ?? null, cap: String(x.caption || '').replace(/\s+/g, ' ').slice(0, 200), at: String(x.timestamp || '').slice(0, 10) }));
+  const sp = recent.filter(p => p.likes != null), eng = sp.length ? sp.reduce((a, p) => a + p.likes + (p.comments || 0), 0) / sp.length : 0;
+  return { username: bd.username, name: bd.name || '', bio: String(bd.biography || '').slice(0, 300), email: (String(bd.biography || '').match(/[\w.+-]+@[\w-]+\.[\w.-]+/) || [''])[0], followers: fl, follows: bd.follows_count || 0, mediaCount: bd.media_count || 0, avatar: bd.profile_picture_url || '', url: IG + bd.username + '/', er: fl && sp.length ? eng / fl : 0, recent, official: true };
+}
+// 게시물 작성자(공식 oEmbed). 앱 토큰(앱ID|클라이언트 토큰)이 있으면 그것을, 없으면 META_ACCESS_TOKEN을 쓴다
+export async function oembedAuthor(url, env) {
+  const tok = env.META_OEMBED_TOKEN || env.META_ACCESS_TOKEN;
+  const r = await fetch(`https://graph.facebook.com/${GV(env)}/instagram_oembed?url=${encodeURIComponent(url)}&omitscript=true&access_token=${encodeURIComponent(tok)}`), j = await r.json().catch(() => ({}));
+  if (!r.ok || j.error) throw new Error('작성자 확인(oEmbed) 실패: ' + metaErr(j.error));
+  const u = j.author_name || (/instagram\.com\/([A-Za-z0-9._]+)/.exec(j.author_url || '') || [])[1];
+  if (!u) throw new Error('oEmbed가 작성자를 알려 주지 않았습니다');
+  return u;
+}
+async function hashtagTop(tag, env, ids) {
+  let id = ids[tag];
+  if (!id) { const j = await graph(`ig_hashtag_search?user_id=${env.IG_USER_ID}&q=${encodeURIComponent(tag)}`, env); id = j.data && j.data[0] && j.data[0].id; if (!id) throw new Error('해시태그를 찾지 못했습니다'); ids[tag] = id; }
+  return (await graph(`${id}/top_media?user_id=${env.IG_USER_ID}&limit=50&fields=permalink,like_count,comments_count,timestamp`, env)).data || [];
+}
+export async function metaCheck(env) {
+  if (!metaOn(env)) return { ok: false, error: '서버 비밀값 META_ACCESS_TOKEN · IG_USER_ID가 없습니다' };
+  try { const j = await graph(`${env.IG_USER_ID}?fields=username,name,followers_count,media_count,media.limit(1){permalink}`, env), out = { ok: true, username: j.username, name: j.name || '', followers: j.followers_count || 0, mediaCount: j.media_count || 0, version: GV(env) };
+    const pl = j.media && j.media.data && j.media.data[0] && j.media.data[0].permalink;
+    if (pl) { try { out.oembed = (await oembedAuthor(pl, env)) ? 'ok' : 'no'; } catch (e) { out.oembed = e.message; } } else out.oembed = '확인할 게시물이 없음';
+    return out; }
+  catch (e) { return { ok: false, error: e.message }; }
+}
+
 // 링크·핸들 목록 → 계정별 실제 정보 (Worker 하위 요청 한도 때문에 최대 12개)
-export async function igResolve(list, source = '링크', cap = 12) {
+export async function igResolve(list, source = '링크', cap = 12, env = {}) {
   const items = [], seen = new Set();
   for (const x of (list || []).map(parseIg).filter(Boolean)) { const k = x.kind + ':' + (x.code || x.user).toLowerCase(); if (!seen.has(k)) { seen.add(k); items.push(x); } }
   const errors = [], byUser = new Map(), add = (u, p, src) => { const k = u.toLowerCase(), e = byUser.get(k) || { user: u, posts: [], src }; if (p) e.posts.push(p); byUser.set(k, e); };
-  const posts = await Promise.all(items.filter(x => x.kind === 'post').slice(0, cap).map(x => post(x.code).then(p => ({ p, x }), e => { errors.push({ input: x.input, error: e.message }); return null; })));
+  const postOf = async x => { if (metaOn(env)) { const url = IG + 'p/' + x.code + '/'; try { return { user: x.user || await oembedAuthor(url, env), url, likes: null, comments: null, cap: '', at: '' }; } catch (e) { if (x.user) return { user: x.user, url, likes: null, comments: null, cap: '', at: '' }; try { return await post(x.code); } catch { throw e; } } } return post(x.code); };
+  const posts = await Promise.all(items.filter(x => x.kind === 'post').slice(0, cap).map(x => postOf(x).then(p => ({ p, x }), e => { errors.push({ input: x.input, error: e.message }); return null; })));
   for (const r of posts) if (r) r.p.user ? add(r.p.user, r.p, source) : errors.push({ input: r.x.input, error: '게시물 작성자를 확인하지 못했습니다' });
   for (const x of items) if (x.kind === 'profile') add(x.user, null, source);
   const rows = await Promise.all([...byUser.values()].slice(0, cap).map(async u => {
     const recent = u.posts.map(p => ({ url: p.url, likes: p.likes, comments: p.comments, cap: p.cap, at: p.at }));
     try {
+      if (metaOn(env)) { const bd = await bizDiscovery(u.user, env).catch(() => null); if (bd) return { ...bd, recent: recent.concat(bd.recent.filter(p => !recent.some(q => q.url === p.url))).slice(0, 12), source: u.src }; }
       const pr = await profile(u.user), sp = u.posts.filter(p => p.likes != null), eng = sp.length ? sp.reduce((s, p) => s + p.likes + p.comments, 0) / sp.length : 0;
       return { ...pr, er: pr.followers && sp.length ? eng / pr.followers : 0, recent, source: u.src };
     } catch (e) { return { username: u.user, url: IG + u.user + '/', error: e.message, recent, source: u.src }; }
@@ -115,51 +164,44 @@ export async function igSend(b, env) {
   }
   throw new Error('알 수 없는 발송 방식');
 }
-export const igCaps = env => ({ igdm: !!(env.META_PAGE_TOKEN && env.FB_PAGE_ID), mail: !!(env.BREVO_API_KEY && env.MAIL_FROM), naversearch: !!(env.NAVER_CLIENT_ID && env.NAVER_CLIENT_SECRET), igpublic: true });
+export const igCaps = env => ({ igmeta: metaOn(env), igdm: !!(env.META_PAGE_TOKEN && env.FB_PAGE_ID), mail: !!(env.BREVO_API_KEY && env.MAIL_FROM), naversearch: !!(env.NAVER_CLIENT_ID && env.NAVER_CLIENT_SECRET), igpublic: true });
 
 // ---------- 카테고리(업종)별 인스타그램 인플루언서 ----------
-// 후보 모으기: 네이버 검색(「업종 인플루언서」 글 속 인스타그램 링크·@계정) + 인스타그램 해시태그 인기 게시물(Graph API)
-// → 공개 프로필로 실제 팔로워 확인 → 최소 팔로워 이상만 팔로워순. 남은 후보는 queue로 돌려주고 「더 찾기」로 이어서 확인.
+// 후보 모으기: ① 인스타그램 해시태그 인기 게시물(Meta Graph API, 주 출처) ② 네이버 검색(선택, 업종 인플루언서 소개 글 속 계정)
+// → 계정 확인: 비즈니스·크리에이터 계정은 Business Discovery(공식), 그 외는 공개 프로필 → 팔로워순
+// Worker 하위 요청 한도(50) 안에서 동작하도록 한 번에 확인할 양을 나누고, 남은 후보는 queue로 돌려준다.
 const NOT_HANDLE = new Set(['gmail.com', 'naver.com', 'instagram', 'insta', 'naver', 'gmail', 'daum.net', 'hanmail.net', 'kakao.com']);
 export async function igCategory(b, env) {
-  const cat = String(b.cat || '').trim(), tags = (b.tags || []).map(t => String(t).replace(/^#/, '').trim()).filter(Boolean).slice(0, 6), min = +b.min || 0, skip = new Set((b.skip || []).map(s => String(s).toLowerCase()));
+  const cat = String(b.cat || '').trim(), tags = (b.tags || []).map(t => String(t).replace(/^#/, '').replace(/\s+/g, '')).filter(Boolean).slice(0, 2), skip = new Set((b.skip || []).map(x => String(x).toLowerCase())), tagIds = { ...(b.tagIds || {}) };
   if (!cat) throw new Error('업종을 고르세요');
-  const score = new Map(), used = [], notes = [], bump = (k, w) => { k = k.replace(/[?#].*$/, ''); score.set(k, (score.get(k) || 0) + w); };
-  const harvest = (txt, w) => {
-    txt = String(txt || '').replace(/<[^>]+>/g, ' ');
-    (txt.match(IG_LINK) || []).forEach(l => { const p = parseIg(l); if (p) bump(p.kind === 'post' ? IG + 'p/' + p.code + '/' : '@' + p.user, w + 1); });
-    for (const m of txt.matchAll(/(?:^|[^\w.@])@([A-Za-z0-9._]{3,30})/g)) { const u = m[1].replace(/\.+$/, ''); if (!NOT_HANDLE.has(u.toLowerCase()) && !/^\d+$/.test(u)) bump('@' + u, w); }
-  };
-  if (env.NAVER_CLIENT_ID && env.NAVER_CLIENT_SECRET) {
+  const score = new Map(), used = [], notes = [], usedTags = []; let calls = 0;
+  const bump = (k, w) => { k = k.replace(/[?#].*$/, ''); score.set(k, (score.get(k) || 0) + w); };
+  if (metaOn(env)) for (const t of tags) {
+    try { calls += tagIds[t] ? 1 : 2; const data = await hashtagTop(t, env, tagIds); usedTags.push(t);
+      data.forEach(x => { const p = x.permalink && parseIg(x.permalink); if (p && p.kind === 'post') bump(IG + 'p/' + p.code + '/', 2 + Math.log10((x.like_count || 0) + (x.comments_count || 0) + 1)); });
+      used.push('#' + t + ' 인기 게시물'); }
+    catch (e) { notes.push('#' + t + ': ' + e.message); if (e.meta && e.meta.code === 190) break; }
+  }
+  if (!metaOn(env) && env.NAVER_CLIENT_ID && env.NAVER_CLIENT_SECRET && b.naver !== false) {
     const H = { 'X-Naver-Client-Id': env.NAVER_CLIENT_ID, 'X-Naver-Client-Secret': env.NAVER_CLIENT_SECRET };
-    const qs = [['blog', cat + ' 인플루언서 인스타그램'], ['blog', cat + ' 인스타 인플루언서 추천'], ['webkr', cat + ' 인플루언서 인스타그램 팔로워'], ...tags.slice(0, 3).map(t => ['blog', t + ' 인스타그램 인플루언서'])];
-    for (const [api, query] of qs) {
-      try {
-        const r = await fetch(`https://openapi.naver.com/v1/search/${api}.json?display=100&query=${encodeURIComponent(query)}`, { headers: H }), j = await r.json();
+    const harvest = txt => { txt = String(txt || '').replace(/<[^>]+>/g, ' ');
+      (txt.match(IG_LINK) || []).forEach(l => { const p = parseIg(l); if (p) bump(p.kind === 'post' ? IG + 'p/' + p.code + '/' : '@' + p.user, 2); });
+      for (const m of txt.matchAll(/(?:^|[^\w.@])@([A-Za-z0-9._]{3,30})/g)) { const u = m[1].replace(/\.+$/, ''); if (!NOT_HANDLE.has(u.toLowerCase()) && !/^\d+$/.test(u)) bump('@' + u, 1); } };
+    for (const [api, query] of [['blog', cat + ' 인플루언서 인스타그램'], ['blog', cat + ' 인스타 인플루언서 추천'], ['webkr', cat + ' 인플루언서 인스타그램 팔로워']]) {
+      try { calls++; const r = await fetch(`https://openapi.naver.com/v1/search/${api}.json?display=100&query=${encodeURIComponent(query)}`, { headers: H }), j = await r.json();
         if (!r.ok) throw new Error(j.errorCode === '024' ? '네이버 개발자센터 앱에 「검색」 API가 추가되지 않았습니다' : (j.errorMessage || r.status));
-        for (const it of j.items || []) harvest((it.link || '') + ' ' + (it.title || '') + ' ' + (it.description || ''), 1);
-        if (!used.includes('네이버 검색')) used.push('네이버 검색');
-      } catch (e) { notes.push('네이버 검색 실패: ' + e.message); break; }
+        (j.items || []).forEach(it => harvest((it.link || '') + ' ' + (it.title || '') + ' ' + (it.description || ''))); if (!used.includes('네이버 검색')) used.push('네이버 검색'); }
+      catch (e) { notes.push('네이버 검색 실패: ' + e.message); break; }
     }
   }
-  if (env.META_ACCESS_TOKEN && env.IG_USER_ID && tags.length) {
-    const v = env.META_API_VERSION || 'v21.0', H = { Authorization: 'Bearer ' + env.META_ACCESS_TOKEN };
-    for (const t of tags.slice(0, 4)) {
-      try {
-        const j1 = await (await fetch(`https://graph.facebook.com/${v}/ig_hashtag_search?user_id=${env.IG_USER_ID}&q=${encodeURIComponent(t)}`, { headers: H })).json();
-        if (!j1.data || !j1.data[0]) throw new Error((j1.error && j1.error.message) || '해시태그 없음');
-        const j2 = await (await fetch(`https://graph.facebook.com/${v}/${j1.data[0].id}/top_media?user_id=${env.IG_USER_ID}&limit=50&fields=permalink,like_count`, { headers: H })).json();
-        (j2.data || []).forEach(x => x.permalink && bump(x.permalink.replace(/[?#].*$/, ''), 2 + Math.log10((x.like_count || 0) + 1)));
-        used.push('인기 게시물 #' + t);
-      } catch (e) { notes.push('#' + t + ' 인기 게시물 조회 실패: ' + e.message); }
-    }
-  }
-  const queue = [...(b.queue || []), ...[...score.entries()].sort((a, c) => c[1] - a[1]).map(e => e[0])].filter((k, i, a) => a.indexOf(k) === i && !skip.has(k.toLowerCase()));
-  if (!used.length && !(b.queue || []).length) return { rows: [], queue: [], used, notes, need: true };
-  // 하위 요청 한도: 프로필(@계정)은 1건, 게시물은 2건 → 이번에 확인할 몫만 꺼낸다
-  const take = [], rest = []; let cost = 0;
-  for (const k of queue) { const c = k.startsWith('@') ? 1 : 2; if (cost + c <= 24) { take.push(k); cost += c; } else rest.push(k); }
-  const out = await igResolve(take, used.length ? used.join(' · ') : '후보 목록', 24);
-  const rows = out.rows.filter(r => !r.error && (r.followers || 0) >= min).sort((a, c) => c.followers - a.followers);
-  return { rows, queue: rest.slice(0, 400), checked: take, below: out.rows.filter(r => !r.error && (r.followers || 0) < min).length, failed: out.rows.filter(r => r.error).length + out.errors.length, used, notes, found: score.size };
+  const prior = (b.queue || []).filter(k => !skip.has(String(k).toLowerCase()));
+  const fresh = [...score.entries()].sort((a, c) => c[1] - a[1]).map(e => e[0]).filter(k => !skip.has(k.toLowerCase()) && !prior.includes(k));
+  const queue = prior.concat(fresh);
+  if (!queue.length) return { rows: [], queue: [], checked: [], used, notes, usedTags, tagIds, need: !metaOn(env) && !used.length, meta: metaOn(env) };
+  // 이번에 확인할 몫: 게시물 2건(작성자 확인 + 프로필), @계정 1건
+  const take = [], rest = []; let cost = 0; const budget = Math.max(10, 44 - calls);
+  for (const k of queue) { const c = k.startsWith('@') ? 1 : 2; if (take.length < 24 && cost + c <= budget) { take.push(k); cost += c; } else rest.push(k); }
+  const out = await igResolve(take, used.length ? used.join(' · ') : '이전 후보', 24, env);
+  const rows = out.rows.filter(r => !r.error).sort((a, c) => (c.followers || 0) - (a.followers || 0));
+  return { rows, queue: rest.slice(0, 400), checked: take, failed: out.rows.filter(r => r.error).length + out.errors.length, used, notes, usedTags, tagIds, found: score.size, meta: metaOn(env) };
 }
