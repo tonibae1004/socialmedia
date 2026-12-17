@@ -411,13 +411,30 @@ async function repCollect(urls, b, replaceId) {
 }
 
 // ---------- 6. 관리 ----------
+function naverItem() {
+  const on = (S.apis || {}).naversearch, ui = (S.apis || {}).naverSrc === 'ui', st = MODE === 'server' && USER.role === 'staff';
+  return `<div class="item" style="margin-top:10px"><div class="row"><b>네이버 검색 API (인플루언서 후보 찾기)</b><span class="tag ${on ? 'ok' : 'warn'}">${on ? (ui ? '키 저장됨' : '키 있음') : '미연동'}</span></div>
+   <p class="note" style="margin:4px 0">네이버 블로그·웹 글에 소개된 인스타그램 @계정을 카테고리별로 모으고, 인스타그램 API로 실제 팔로워를 확인합니다. Meta 「oEmbed Read」 승인 전에는 이것이 자동 후보 출처입니다. 무료(하루 25,000회).</p>
+   ${SUB.navchk ? `<div class="${SUB.navchk.ok ? 'ok-box' : 'bad-box'}">${SUB.navchk.ok ? '✔ 네이버 검색 연결됨 — 인플루언서 발굴·등록에서 「더 찾기」를 누르세요' : '✕ ' + esc(SUB.navchk.error)}</div>` : ''}
+   ${st ? `<form class="row" data-form="navkey" autocomplete="off" style="margin:8px 0 4px">
+    <input id="navId" spellcheck="false" autocomplete="off" placeholder="${ui ? '바꾸려면 새 Client ID' : 'Client ID'}" style="width:220px">
+    <input id="navSecret" type="password" autocomplete="new-password" spellcheck="false" placeholder="Client Secret" style="width:200px">
+    <button class="btn primary" ${SUB.navSaving ? 'disabled' : ''}>${SUB.navSaving ? '확인 중…' : '저장하고 연결 확인'}</button>
+    ${ui ? '<button type="button" class="btn" data-act="navkeydel">저장된 키 삭제</button>' : ''}</form>
+   <p class="note" style="margin:0 0 6px">${ui && S.apis.naverAt ? esc(new Date(S.apis.naverAt).toLocaleString('ko-KR')) + ' 저장 · ' : ''}검색이 실제로 되는지 확인한 뒤에만 저장되며, 서버에만 보관되고 화면에는 다시 표시되지 않습니다.</p>` : ''}
+   <details ${on ? '' : 'open'}><summary class="muted">발급 방법 (5분)</summary><ol class="note" style="margin:6px 0 0 18px;padding:0">
+    <li><a href="https://developers.naver.com/apps/#/register" target="_blank" rel="noopener">네이버 개발자센터 › 애플리케이션 등록</a>에 네이버 아이디로 로그인합니다 (처음이면 이용약관 동의·휴대폰 인증).</li>
+    <li>애플리케이션 이름: <b>위플랫폼 소셜미디어 관리</b> · 사용 API: <b>검색</b>을 고릅니다.</li>
+    <li>비로그인 오픈 API 서비스 환경: <b>WEB 설정</b> · 웹 서비스 URL: <code>${esc(location.origin)}</code></li>
+    <li>「등록하기」 후 내 애플리케이션 화면의 <b>Client ID</b>와 <b>Client Secret</b>(「보기」)을 위 칸에 붙여넣고 「저장하고 연결 확인」을 누릅니다.</li></ol></details></div>`;
+}
 function vAdmin() {
   const ST = USER.role === 'staff', b = S.brands, sb = sub('ab', b[0].id), cur = b.find(x => x.id === sb) || b[0];
   const API = [['naver', '네이버 (검색광고·블로그)'], ['google', 'Google Ads'], ['meta', 'Meta (Graph / 광고)'], ['ga4', 'GA4'], ['higgs', '힉스필드 (이미지·영상 생성)'], ['slack', 'Slack Webhook'], ['kakao', '카카오 알림톡']];
   return `${ST ? '' : '<div class="card"><h3>우리 브랜드 모니터링 설정</h3><p class="note" style="margin:0">모니터링할 SNS 채널·핵심 키워드·경쟁사를 직접 등록하세요. 여기서 등록한 내용은 위플랫폼 담당자와 함께 보며, 다른 고객사에는 보이지 않습니다.</p></div>'}${ST ? `<div class="grid g2"><div class="card"><h3>① 브랜드 등록</h3>${b.map(x => `<div class="row"><b>${esc(x.name)}</b>${DEFAULT_BRANDS.some(d => d.id === x.id) ? '' : `<button class="btn sm" data-act="brdel" data-id="${x.id}">삭제</button>`}</div>`).join('')}<form class="row" data-form="bradd"><input id="bn" placeholder="브랜드명 (예: Bose)" required><button class="btn primary">등록</button></form></div>
   <div class="card"><h3>② API 연동</h3><p class="note">비밀 키는 서버 환경변수로 설정하고, 여기서는 연동 상태만 표시합니다. 인스타그램 해시태그 API 토큰은 아래에서 직접 넣을 수 있습니다 (서버에만 보관).</p>${API.map(([k, l]) => `<div class="row"><span style="width:200px">${l}</span><button class="btn sm ${S.apis[k] ? 'on' : ''}" data-act="api" data-k="${k}">${S.apis[k] ? '연동됨' : '연동 대기'}</button></div>`).join('')}
   <div class="item" style="margin-top:10px"><div class="row"><b>인스타그램 해시태그 API (인플루언서 카테고리별 수집)</b><span class="tag ${S.apis.igmeta ? 'ok' : 'warn'}">${S.apis.igmeta ? (S.apis.metaSrc === 'ui' ? '토큰 저장됨' : '키 있음') : '미연동'}</span>${MODE === 'server' ? '<button class="btn sm" data-act="metacheck">연동 확인</button>' : ''}</div>
-   ${SUB.metachk ? `<div class="${SUB.metachk.ok ? 'ok-box' : 'bad-box'}">${SUB.metachk.ok ? `✔ @${esc(SUB.metachk.username)} (팔로워 ${fmt(SUB.metachk.followers)}) 계정으로 연결됨 · API ${esc(SUB.metachk.version)} · 게시물 작성자 확인(oEmbed): ${SUB.metachk.oembed === 'ok' ? '가능' : esc(SUB.metachk.oembed) + ' → META_OEMBED_TOKEN(앱ID|클라이언트 토큰) 필요'}` : '✕ ' + esc(SUB.metachk.error)}</div>` : ''}
+   ${SUB.metachk ? `<div class="${SUB.metachk.ok ? 'ok-box' : 'bad-box'}">${SUB.metachk.ok ? `✔ @${esc(SUB.metachk.username)} (팔로워 ${fmt(SUB.metachk.followers)}) 계정으로 연결됨 · API ${esc(SUB.metachk.version)} · ${SUB.metachk.missing && SUB.metachk.missing.length ? '<br>⚠ 토큰에 빠진 권한: <b>' + esc(SUB.metachk.missing.join(', ')) + '</b>' : ''}<br>계정 조회(Business Discovery · 팔로워 확인): ${SUB.metachk.bd === 'ok' ? '<b>가능</b>' : '<b>✕</b> ' + esc(SUB.metachk.bd || '확인 안 됨')}<br>게시물 작성자 확인(oEmbed): ${SUB.metachk.oembed === 'ok' ? '가능' : esc(SUB.metachk.oembed)}` : '✕ ' + esc(SUB.metachk.error)}</div>` : ''}
    ${MODE === 'server' && USER.role === 'staff' ? `<form class="row" data-form="metatok" autocomplete="off" style="margin:8px 0 4px">
     <input id="metaTok" type="password" autocomplete="new-password" spellcheck="false" placeholder="${S.apis.metaSrc === 'ui' ? '토큰을 바꾸려면 새 토큰을 붙여넣기' : 'Meta 시스템 사용자 토큰 붙여넣기 (EAA…)'}" style="flex:1;min-width:260px">
     <input id="metaIg" inputmode="numeric" placeholder="인스타 계정 ID (비우면 자동)" style="width:200px">
@@ -427,10 +444,10 @@ function vAdmin() {
    <details><summary class="muted">설정 방법</summary><ol class="note" style="margin:6px 0 0 18px;padding:0">
     <li>우리 인스타그램 계정을 <b>비즈니스(또는 크리에이터) 계정</b>으로 바꾸고 Facebook 페이지에 연결합니다.</li>
     <li>developers.facebook.com › 앱 만들기(비즈니스) › 제품에 <b>Facebook 로그인 · Instagram Graph API</b>를 추가합니다.</li>
-    <li>권한 instagram_basic · pages_show_list · pages_read_engagement · business_management, 기능 <b>Instagram Public Content Access</b>(해시태그 검색)와 <b>oEmbed Read</b>(게시물 작성자 확인)를 켭니다. 앱 관리자 본인 계정으로 쓰면 앱 검수 없이 됩니다.</li>
+    <li>권한 instagram_basic · <b>instagram_manage_insights</b> · pages_show_list · pages_read_engagement · business_management · <b>ads_read</b> (계정 조회에 필요), 기능 <b>Instagram Public Content Access</b>(해시태그 검색)와 <b>oEmbed Read</b>(게시물 작성자 확인)를 켭니다. 앱 관리자 본인 계정으로 쓰면 앱 검수 없이 됩니다.</li>
     <li>비즈니스 관리자 › 시스템 사용자에서 위 권한으로 <b>만료 없는 토큰</b>을 발급합니다 (Graph API 탐색기 토큰은 60일 뒤 만료).</li>
     <li>Graph API 탐색기에서 <code>me/accounts?fields=instagram_business_account</code> 로 <b>인스타그램 비즈니스 계정 ID</b>를 확인합니다.</li>
-    <li>studio/worker 폴더에서 <code>npx wrangler secret put META_ACCESS_TOKEN</code>, <code>npx wrangler secret put IG_USER_ID</code> 를 실행해 값을 넣고, 이 화면에서 「연동 확인」을 누릅니다. 작성자 확인이 안 되면 <code>META_OEMBED_TOKEN</code>에 「앱ID|클라이언트 토큰」을 넣습니다.</li></ol></details></div></div></div>` : ''}
+    <li>studio/worker 폴더에서 <code>npx wrangler secret put META_ACCESS_TOKEN</code>, <code>npx wrangler secret put IG_USER_ID</code> 를 실행해 값을 넣고, 이 화면에서 「연동 확인」을 누릅니다. 작성자 확인이 안 되면 <code>META_OEMBED_TOKEN</code>에 「앱ID|클라이언트 토큰」을 넣습니다.</li></ol></details></div>${naverItem()}</div></div>` : ''}
   <div class="card"><h3>${ST ? '③ 플랫폼 등록 · ④ 핵심 키워드' : '① 모니터링 채널 · ② 핵심 키워드'} — ${tabs('ab', b.map(x => [x.id, x.name]), cur.id)}</h3>
   <div class="grid g2"><div class="list"><h4>${ST ? '채널 링크 (자동화 업로드 대상)' : 'SNS 채널 링크 (모니터링 대상)'}</h4>${['website', ...CONTENT_PLATFORMS, 'youtube'].map(p => `<label>${p}<input data-act="plat" data-b="${cur.id}" data-p="${p}" value="${esc((S.platforms[cur.id] || {})[p] || '')}" placeholder="https://"></label>`).join('')}</div>
   <div class="list"><h4>핵심 키워드</h4><div class="row">${cur.kw.map((k, i) => `<span class="tag">${esc(k)} <a data-act="kwdel" data-b="${cur.id}" data-i="${i}" style="cursor:pointer">✕</a></span>`).join('')}</div><form class="row" data-form="kwadd" data-b="${cur.id}"><input id="nk" placeholder="키워드 추가" required><button class="btn primary">추가</button></form>
@@ -502,16 +519,18 @@ const ACT = {
   represync: () => { const its = repItems(curBrand()); if (!its.length) return; toast(its.length + '개 링크 다시 수집 중…'); (async () => { for (const r of its) await repCollect([r.input || r.url], r.b, r.id); })(); },
   repmore: () => { SUB.rn = sub('rn', 40) + 40; render(); },
   catrun: async e => { const cat = icats().find(c => c.id === e.dataset.id); if (!cat || SUB.catRun) return; const D = catDb(cat.id, true), HT = (S.htag ||= {}), u7 = htUsed7();
-    let tags = []; if (D.queue.length < 20 && cat.tags.length) { const n = cat.tags.length, ti = D.ti || 0; for (let k = 0; k < n && tags.length < 2; k++) { const t = cat.tags[(ti + k) % n].replace(/^#/, ''); if (u7.includes(t) || u7.length + tags.filter(x => !u7.includes(x)).length < 30) tags.push(t); } D.ti = (ti + Math.max(1, tags.length)) % n; }
-    if (!tags.length && !D.queue.length && (S.apis || {}).igmeta) return toast('해시태그 검색 한도(7일 30개)를 모두 썼습니다. 며칠 뒤 다시 시도하거나 이미 쓴 해시태그를 카테고리에 넣으세요');
+    const oeOff = !!(HT.oeOff && Date.now() - new Date(HT.oeOff) < 3 * 864e5); // oEmbed 승인 전: 해시태그 게시물은 작성자를 알 수 없어 검색 한도만 씀
+    let tags = []; if (!oeOff && D.queue.filter(k => String(k).startsWith('@')).length < 20 && cat.tags.length) { const n = cat.tags.length, ti = D.ti || 0; for (let k = 0; k < n && tags.length < 2; k++) { const t = cat.tags[(ti + k) % n].replace(/^#/, ''); if (u7.includes(t) || u7.length + tags.filter(x => !u7.includes(x)).length < 30) tags.push(t); } D.ti = (ti + Math.max(1, tags.length)) % n; }
+    if (!oeOff && !tags.length && !D.queue.length && (S.apis || {}).igmeta) return toast('해시태그 검색 한도(7일 30개)를 모두 썼습니다. 며칠 뒤 다시 시도하거나 이미 쓴 해시태그를 카테고리에 넣으세요');
     SUB.catRun = cat.id; render();
-    try { const j = await api('ig/category', { method: 'POST', body: { cat: cat.name, tags, tagIds: HT.ids || {}, queue: D.queue, skip: D.seen.concat(D.rows.map(r => '@' + r.username)) } });
-      HT.ids = { ...(HT.ids || {}), ...(j.tagIds || {}) }; HT.used ||= {}; (j.usedTags || []).forEach(t => HT.used[t] = new Date().toISOString());
+    try { const j = await api('ig/category', { method: 'POST', body: { cat: cat.name, tags, ntags: cat.tags, np: D.np || 0, oeOff, tagIds: HT.ids || {}, queue: D.queue, skip: D.seen.concat(D.rows.map(r => '@' + r.username)) } });
+      HT.ids = { ...(HT.ids || {}), ...(j.tagIds || {}) }; if ('np' in j) D.np = j.np; if ('oeOff' in j) HT.oeOff = j.oeOff ? new Date().toISOString() : null; HT.used ||= {}; (j.usedTags || []).forEach(t => HT.used[t] = new Date().toISOString());
       if (j.meta) S.apis = { ...(S.apis || {}), igmeta: true };
       if (j.need && !j.meta && !(j.rows || []).length) { D.need = true; D.notes = j.notes; } else { D.need = false; mergeCat(D, j.rows); D.queue = j.queue || []; D.seen = [...new Set(D.seen.concat(j.checked || []))].slice(-2000); D.used = j.used; D.notes = j.notes; D.at = new Date().toLocaleString('ko-KR');
         toast(cat.name + ': 계정 ' + (j.checked || []).length + '개 확인 → ' + j.rows.filter(r => r.followers >= +sub('icmin', 10000)).length + '명 추가' + (j.queue && j.queue.length ? ' · 남은 후보 ' + j.queue.length + '개' : '')); }
     } catch (er) { toast('수집 실패: ' + er.message); }
     SUB.catRun = null; save(); render(); },
+  navkeydel: async () => { if (!confirm('저장한 네이버 검색 API 키를 삭제할까요?')) return; try { await api('settings/naver', { method: 'DELETE' }); S.apis = await api('integrations').catch(() => S.apis); SUB.navchk = null; toast('삭제했습니다'); } catch (er) { toast(er.message); } render(); },
   metatokdel: async () => { if (!confirm('관리 화면에서 저장한 Meta 토큰을 삭제할까요? 인플루언서 카테고리 수집이 멈춥니다.')) return; try { await api('settings/meta', { method: 'DELETE' }); S.apis = await api('integrations').catch(() => S.apis); SUB.metachk = null; toast('토큰을 삭제했습니다'); } catch (er) { toast(er.message); } render(); },
   metacheck: async () => { toast('Meta 연동 확인 중…'); try { SUB.metachk = await api('ig/metacheck'); } catch (er) { SUB.metachk = { ok: false, error: er.message }; } render(); },
   catadd: e => { const D = catDb(e.dataset.c), x = D.rows.find(r => r.username === e.dataset.u), cat = icats().find(c => c.id === e.dataset.c), b = sub('igb2', curBrand() === 'all' ? S.brands[0].id : curBrand()); if (!x) return;
@@ -612,9 +631,14 @@ document.addEventListener('submit', e => {
   if (f === 'repadd') { if (MODE !== 'server') return toast('링크 수집은 서버 모드에서만 됩니다'); const urls = [...new Set($('#repurls').value.split(/\s+/).map(x => x.trim()).filter(x => /^(https?:\/\/)?[\w-]+(\.[\w-]+)+\//i.test(x)))]; if (!urls.length) return toast('링크를 입력하세요'); toast(urls.length + '개 링크 수집 중…'); repCollect(urls, $('#repb').value); }
   if (f === 'catpaste') { const id = e.target.dataset.id, D = catDb(id, true), links = $('#catlinks').value.split(/\s+/).filter(x => /instagram\.com|^@/.test(x)); if (!links.length) return toast('인스타그램 링크나 @계정을 넣으세요'); toast(links.length + '개 확인 중…');
     api('ig/resolve', { method: 'POST', body: { links: links.slice(0, 24) } }).then(j => { j.rows.forEach(r => r.source = '직접 추가'); mergeCat(D, j.rows); D.rows.forEach(r => { if (j.rows.some(x => x.username === r.username)) r.hide = false; }); save(); render(); const bad = j.errors.length + j.rows.filter(r => r.error).length; toast(j.rows.filter(r => !r.error).length + '명 추가' + (bad ? ' · 확인 실패 ' + bad + '건' : '')); }, er => toast('확인 실패: ' + er.message)); }
+  if (f === 'navkey') { const id = $('#navId').value.trim(), secret = $('#navSecret').value.trim(); if (!id || !secret) return toast('Client ID와 Client Secret을 모두 붙여넣으세요');
+    SUB.navSaving = true; render();
+    (async () => { try { SUB.navchk = await api('settings/naver', { method: 'POST', body: { id, secret } }); S.apis = await api('integrations').catch(() => S.apis); toast('네이버 검색 API를 연결했습니다'); }
+      catch (er) { SUB.navchk = { ok: false, error: er.message }; toast('저장하지 않았습니다: ' + er.message); }
+      SUB.navSaving = false; render(); })(); return; }
   if (f === 'metatok') { const token = $('#metaTok').value.trim(), igUserId = $('#metaIg').value.trim(); if (!token) return toast('토큰을 붙여넣으세요');
     SUB.metaSaving = true; render();
-    (async () => { try { SUB.metachk = await api('settings/meta', { method: 'POST', body: { token, igUserId } }); S.apis = await api('integrations').catch(() => S.apis); toast('토큰을 저장했습니다 — @' + SUB.metachk.username + ' 연결됨'); }
+    (async () => { try { SUB.metachk = await api('settings/meta', { method: 'POST', body: { token, igUserId } }); S.apis = await api('integrations').catch(() => S.apis); toast('토큰을 저장했습니다 — @' + SUB.metachk.username + ' 연결됨' + (SUB.metachk.missing && SUB.metachk.missing.length ? ' (빠진 권한: ' + SUB.metachk.missing.join(', ') + ')' : '')); }
     catch (er) { SUB.metachk = { ok: false, error: er.message }; toast('저장하지 않았습니다: ' + er.message); }
     SUB.metaSaving = false; render(); })(); return; }
   if (f === 'icatadd') { const n = $('#icatn').value.trim(); if (!n) return; S.icats = icats().map(c => ({ ...c, tags: [...c.tags] })).concat({ id: 'c' + Date.now().toString(36), name: n, tags: $('#icatt').value.split(/[,\s#]+/).filter(Boolean) }); save(); render(); }

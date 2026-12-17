@@ -65,12 +65,13 @@ node studio/server.js
 
 | 기능 | 서버 비밀값 (`npx wrangler secret put 이름`) |
 | --- | --- |
-| 검색어 검색 — 네이버 | `NAVER_CLIENT_ID` · `NAVER_CLIENT_SECRET` (네이버 개발자센터 앱의 사용 API에 「검색」 추가 필수) |
+| 카테고리별 인플루언서 — 네이버 검색 (후보 출처) | `NAVER_CLIENT_ID` · `NAVER_CLIENT_SECRET` — 또는 관리 › API 연동 › 네이버 검색 API에 붙여넣고 「저장하고 연결 확인」 (직원만, 실제 검색이 되어야 KV `cfg:naver`에 저장, 화면으로 내보내지 않음). 네이버 개발자센터 앱의 사용 API에 「검색」 필수. 블로그·웹 글 속 @계정·「인스타: 아이디」를 모으고, 실행할 때마다 검색어·페이지를 넘겨 새 후보를 찾음 |
 | 검색어 검색 — 유튜브 (구독자·조회수 정확) | `YOUTUBE_API_KEY` (Google Cloud, 무료 할당량) |
 | 검색어 검색 — X | `X_BEARER_TOKEN` (X API 유료 요금제) |
 | 검색어 검색 — 스레드 | `THREADS_ACCESS_TOKEN` (threads_keyword_search · threads_profile_discovery) |
-| 카테고리별 인플루언서 — 게시물 작성자 확인 | `META_OEMBED_TOKEN` (선택, `앱ID\|클라이언트 토큰`. oEmbed Read 기능) |
+| 카테고리별 인플루언서 — 게시물 작성자 확인 | Meta 앱의 「Meta oEmbed Read」 **고급 액세스**(비즈니스 인증 + 앱 검수 필요). 승인 전에는 해시태그 검색을 건너뛰고(주 30개 한도 절약) 네이버 검색 후보만 확인. 참고: Meta는 해시태그·Business Discovery 응답의 캡션에서 @멘션을 지워서 돌려줌 |
 | 카테고리별 인플루언서 — 인스타 해시태그 | `META_ACCESS_TOKEN` · `IG_USER_ID` — 또는 관리 › API 연동 › 인스타그램 해시태그 API에 토큰을 붙여넣고 「저장하고 연동 확인」 (직원 계정만, 확인을 통과해야 KV `cfg:meta`에 저장, 화면으로는 다시 내보내지 않음, 서버 비밀값보다 우선, 계정 ID는 비우면 자동 탐색) |
+| 계정 팔로워 확인 (Business Discovery) | 토큰 권한 6개 필요: instagram_basic · instagram_manage_insights · pages_show_list · pages_read_engagement · business_management · ads_read (시스템 사용자 토큰은 ads_read 필수). 저장할 때 빠진 권한을 알려 줌 |
 | 이메일 발송 | Gmail 중계: `GMAIL_USER` · `GMAIL_APP_PASSWORD` · `MAIL_RELAY_SECRET` — `studio/worker` 에서 `.\connect-mail.ps1` 실행 시 메일 사이트 .env 에서 옮겨 넣음 (발신자 이름·답장 주소는 wrangler.toml [vars]). 또는 `BREVO_API_KEY` (+ `MAIL_FROM`) — 있으면 우선 |
 | 인스타 DM API | `META_PAGE_TOKEN` · `FB_PAGE_ID` (권한 `instagram_manage_messages`) |
 
@@ -78,3 +79,6 @@ node studio/server.js
 
 - 콘텐츠·일정 등 일부 데이터는 아직 브랜드별로 분리 저장되지 않아 고객사 저장이 전체 값을 덮어씁니다.
 - 광고 지표·경쟁사 소재는 아직 샘플 데이터입니다. 리뷰·브랜드 평판은 수집한 링크의 실데이터를 쓰고, 수집 전에는 대시보드 키워드 분석에 샘플 표시가 붙습니다.
+
+
+개인정보처리방침: `/privacy` (Meta 앱 라이브 전환·앱 검수에 쓰는 URL)

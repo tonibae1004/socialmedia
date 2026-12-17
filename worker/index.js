@@ -1,6 +1,6 @@
 // 위플랫폼 스튜디오 — Cloudflare Workers 백엔드 (무료 플랜). 정적 화면은 assets, /api/* 는 이 Worker.
 import { collect } from './rep.mjs';
-import { igResolve, igDiscover, igSend, igCaps, igCategory, metaCheck, metaVerify } from './ig.mjs';
+import { igResolve, igDiscover, igSend, igCaps, igCategory, metaCheck, metaVerify, naverVerify } from './ig.mjs';
 import { snsResolve, snsDiscover, snsCaps } from './sns.mjs';
 // 저장소: Workers KV (STUDIO). 광고 데이터는 브랜드·매체별 조각으로 저장해 무료 플랜 CPU 제한(10ms) 안에서 문자열 그대로 합쳐 응답한다.
 
@@ -143,8 +143,11 @@ async function syncAds(env, days) {
 // ---------- 요청 처리 ----------
 // 관리 화면에서 넣은 Meta 토큰 (KV 'cfg:meta', 화면으로는 절대 돌려주지 않음). 있으면 서버 비밀값보다 우선한다.
 let metaCache = null, metaCacheAt = 0;
+let naverCache = null;
 async function withMeta(env) {
-  if (!metaCache || Date.now() - metaCacheAt > 30e3) { metaCache = await env.STUDIO.get('cfg:meta', 'json').catch(() => null) || {}; metaCacheAt = Date.now(); }
+  if (!metaCache || !naverCache || Date.now() - metaCacheAt > 30e3) { [metaCache, naverCache] = await Promise.all(['cfg:meta', 'cfg:naver'].map(k => env.STUDIO.get(k, 'json').catch(() => null).then(v => v || {}))); metaCacheAt = Date.now(); }
+  if (naverCache.id) env = { ...env, NAVER_CLIENT_ID: naverCache.id, NAVER_CLIENT_SECRET: naverCache.secret, NAVER_SRC: 'ui', NAVER_AT: naverCache.at || '' };
+  else env = { ...env, NAVER_SRC: env.NAVER_CLIENT_ID ? 'secret' : '' };
   return metaCache.token ? { ...env, META_ACCESS_TOKEN: metaCache.token, IG_USER_ID: metaCache.igUserId || env.IG_USER_ID, META_SRC: 'ui', META_AT: metaCache.at || '' }
     : { ...env, META_SRC: env.META_ACCESS_TOKEN ? 'secret' : '' };
 }
@@ -163,6 +166,14 @@ async function handle(req, env) {
   const u = await sessionUser(req, env); if (!u) return json({ error: 'login' }, 401);
   const staff = u.role === 'staff';
   env = await withMeta(env);
+  if (path === 'settings/naver' && (m === 'POST' || m === 'DELETE')) {
+    if (!staff) return json({ error: '직원 계정만 설정할 수 있습니다' }, 403);
+    if (m === 'DELETE') { await env.STUDIO.delete('cfg:naver'); naverCache = null; return json({ ok: true }); }
+    const b = await req.json().catch(() => ({})), r = await naverVerify(b.id, b.secret);
+    if (!r.ok) return json({ ok: false, error: r.error }, 400);
+    await env.STUDIO.put('cfg:naver', JSON.stringify({ id: String(b.id).trim(), secret: String(b.secret).trim(), at: new Date().toISOString() })); naverCache = null;
+    return json(r);
+  }
   if (path === 'settings/meta' && (m === 'POST' || m === 'DELETE')) {
     if (!staff) return json({ error: '직원 계정만 설정할 수 있습니다' }, 403);
     if (m === 'DELETE') { await env.STUDIO.delete('cfg:meta'); metaCache = null; return json({ ok: true }); }
@@ -182,7 +193,7 @@ async function handle(req, env) {
     if (k === 'competitors' && compOver(b.value)) return json({ error: '경쟁사는 브랜드별 최대 10개' }, 400);
     st[k] = b.value; await env.STUDIO.put('state', JSON.stringify(st)); return json({ ok: true });
   }
-  if (path === 'integrations') return json({ metaSrc: env.META_SRC, metaAt: env.META_AT || '', ...igCaps(env), ...snsCaps(env), naver: COL.naver.ok(env), google: COL.google.ok(env), meta: COL.meta.ok(env), ga4: !!env.GA4_PROPERTY_ID, instagram: !!(env.META_ACCESS_TOKEN && env.IG_USER_ID), higgs: !!env.HIGGSFIELD_API_KEY, slack: !!env.SLACK_WEBHOOK_URL, kakao: !!env.KAKAO_ALIMTALK_KEY });
+  if (path === 'integrations') return json({ metaSrc: env.META_SRC, metaAt: env.META_AT || '', naverSrc: env.NAVER_SRC, naverAt: env.NAVER_AT || '', ...igCaps(env), ...snsCaps(env), naver: COL.naver.ok(env), google: COL.google.ok(env), meta: COL.meta.ok(env), ga4: !!env.GA4_PROPERTY_ID, instagram: !!(env.META_ACCESS_TOKEN && env.IG_USER_ID), higgs: !!env.HIGGSFIELD_API_KEY, slack: !!env.SLACK_WEBHOOK_URL, kakao: !!env.KAKAO_ALIMTALK_KEY });
   if (path === 'ads' && m === 'GET') {
     const ok = new Set(viewFor(await getState(env), u).brands.map(b => b.id)), idx = (await env.STUDIO.get('ads-index', 'json') || []).filter(s => ok.has(s.split(':')[1]));
     const parts = (await Promise.all(idx.map(s => env.STUDIO.get(s)))).filter(Boolean).map(t => t.slice(1, -1)).filter(Boolean); // 파싱 없이 이어 붙임

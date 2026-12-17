@@ -36,6 +36,16 @@ async function profile(user) {
 }
 
 // ---------- Meta Graph API (인스타그램 비즈니스 계정 · Facebook 로그인 방식) ----------
+export const naverOn = env => !!(env.NAVER_CLIENT_ID && env.NAVER_CLIENT_SECRET);
+const NO_SOURCE = '후보를 찾을 출처가 없습니다 — 관리 › API 연동 › 네이버 검색 API를 연결하세요 (무료, 5분)';
+function naverErr(j, st) { const c = j.errorCode; return c === '024' ? '네이버 개발자센터 앱에 「검색」 API가 추가되지 않았습니다' : c === '010' || c === '012' ? '네이버 검색 하루 호출 한도를 넘었습니다' : st === 401 ? 'Client ID 또는 Client Secret이 올바르지 않습니다' : (j.errorMessage || ('HTTP ' + st)); }
+export async function naverVerify(id, secret) {
+  id = String(id || '').trim(); secret = String(secret || '').trim();
+  if (!/^[A-Za-z0-9_-]{10,40}$/.test(id) || !/^[A-Za-z0-9_-]{6,40}$/.test(secret)) return { ok: false, error: 'Client ID·Client Secret 형식이 올바르지 않습니다 (복사할 때 앞뒤가 잘렸는지 확인하세요)' };
+  try { const r = await fetch('https://openapi.naver.com/v1/search/blog.json?display=1&query=' + encodeURIComponent('인스타그램 인플루언서'), { headers: { 'X-Naver-Client-Id': id, 'X-Naver-Client-Secret': secret } }), j = await r.json().catch(() => ({}));
+    if (!r.ok) return { ok: false, error: naverErr(j, r.status) };
+    return { ok: true, total: j.total || 0 }; } catch (e) { return { ok: false, error: e.message }; }
+}
 export const metaOn = env => !!(env.META_ACCESS_TOKEN && env.IG_USER_ID);
 const GV = env => env.META_API_VERSION || 'v24.0';
 function metaErr(e = {}) {
@@ -43,6 +53,9 @@ function metaErr(e = {}) {
   if (e.code === 190) return '토큰이 만료되었거나 잘못되었습니다 — META_ACCESS_TOKEN을 다시 발급해 넣으세요 (' + m + ')';
   if (e.code === 4 || e.code === 17 || e.code === 32 || e.code === 613) return 'Meta API 호출 한도를 넘었습니다. 잠시 후 다시 시도하세요';
   if (/hashtag/i.test(m) && /30|limit|maximum/i.test(m)) return '해시태그 검색 한도(7일 30개)를 넘었습니다 — 이미 쓴 해시태그로 다시 찾거나 며칠 뒤 시도하세요';
+  if (/requires instagram_basic/i.test(m)) return '토큰에 instagram_basic 권한이 빠져 있습니다 — 토큰을 다시 만들 때 필요한 권한 6개를 모두 선택하세요 (관리 › API 연동 › 설정 방법)';
+  if (e.code === 10 && /oEmbed/i.test(m)) return 'Meta 앱 검수 필요 — 「Meta oEmbed Read」 기능이 승인되지 않아 게시물 작성자를 확인할 수 없습니다';
+  if (e.code === 10 && /does not have permission/i.test(m)) return '토큰 권한 부족 — 계정 조회(Business Discovery)에는 instagram_manage_insights 와 ads_read 권한이 포함된 토큰이 필요합니다';
   if (e.code === 10 || e.code === 200 || e.code === 100 && /permission/i.test(m)) return '권한이 부족합니다 (instagram_basic · Instagram Public Content Access 필요): ' + m;
   return m;
 }
@@ -63,7 +76,7 @@ export async function bizDiscovery(user, env) {
 export async function oembedAuthor(url, env) {
   const tok = env.META_OEMBED_TOKEN || env.META_ACCESS_TOKEN;
   const r = await fetch(`https://graph.facebook.com/${GV(env)}/instagram_oembed?url=${encodeURIComponent(url)}&omitscript=true&access_token=${encodeURIComponent(tok)}`), j = await r.json().catch(() => ({}));
-  if (!r.ok || j.error) throw new Error('작성자 확인(oEmbed) 실패: ' + metaErr(j.error));
+  if (!r.ok || j.error) throw Object.assign(new Error('작성자 확인(oEmbed) 실패: ' + metaErr(j.error)), { meta: j.error || {} });
   const u = j.author_name || (/instagram\.com\/([A-Za-z0-9._]+)/.exec(j.author_url || '') || [])[1];
   if (!u) throw new Error('oEmbed가 작성자를 알려 주지 않았습니다');
   return u;
@@ -71,14 +84,21 @@ export async function oembedAuthor(url, env) {
 async function hashtagTop(tag, env, ids) {
   let id = ids[tag];
   if (!id) { const j = await graph(`ig_hashtag_search?user_id=${env.IG_USER_ID}&q=${encodeURIComponent(tag)}`, env); id = j.data && j.data[0] && j.data[0].id; if (!id) throw new Error('해시태그를 찾지 못했습니다'); ids[tag] = id; }
-  return (await graph(`${id}/top_media?user_id=${env.IG_USER_ID}&limit=50&fields=permalink,like_count,comments_count,timestamp`, env)).data || [];
+  return (await graph(`${id}/top_media?user_id=${env.IG_USER_ID}&limit=50&fields=permalink,like_count,comments_count,timestamp,caption`, env)).data || [];
 }
 // 관리 화면에서 넣은 토큰 확인: IG_USER_ID가 없으면 토큰이 볼 수 있는 페이지에 연결된 인스타 비즈니스 계정을 찾는다
+export const META_SCOPES = ['instagram_basic', 'instagram_manage_insights', 'pages_show_list', 'pages_read_engagement', 'business_management', 'ads_read'], META_SCOPES_HARD = ['instagram_basic', 'pages_show_list', 'pages_read_engagement'];
 export async function metaVerify(token, igUserId, env = {}) {
   token = String(token || '').trim(); igUserId = String(igUserId || '').trim();
   if (!/^[A-Za-z0-9_\-.|]{40,}$/.test(token)) return { ok: false, error: '토큰 형식이 올바르지 않습니다 (복사할 때 앞뒤가 잘렸는지 확인하세요)' };
   if (igUserId && !/^\d{5,25}$/.test(igUserId)) return { ok: false, error: '인스타그램 계정 ID는 숫자입니다' };
   const e2 = { ...env, META_ACCESS_TOKEN: token, IG_USER_ID: igUserId };
+  // 토큰에 든 권한 확인: 필수가 빠지면 저장하지 않고, 계정 조회용 권한이 빠지면 경고
+  let missing = [];
+  try { const d = await (await fetch(`https://graph.facebook.com/${GV(env)}/debug_token?input_token=${encodeURIComponent(token)}&access_token=${encodeURIComponent(token)}`)).json(), sc = (d.data && d.data.scopes) || null;
+    if (sc) { missing = META_SCOPES.filter(x => !sc.includes(x));
+      const hard = missing.filter(x => META_SCOPES_HARD.includes(x));
+      if (hard.length) return { ok: false, error: '토큰에 필요한 권한이 빠져 있습니다: ' + missing.join(', ') + ' — 시스템 사용자 토큰을 다시 만들 때 ' + META_SCOPES.join(' · ') + ' 를 모두 선택하세요' }; } } catch { }
   if (!igUserId) {
     try { const j = await graph('me/accounts?fields=name,instagram_business_account{id,username}&limit=50', e2);
       const hit = (j.data || []).find(p => p.instagram_business_account);
@@ -86,13 +106,14 @@ export async function metaVerify(token, igUserId, env = {}) {
       e2.IG_USER_ID = hit.instagram_business_account.id; }
     catch (e) { return { ok: false, error: e.message }; }
   }
-  const r = await metaCheck(e2); return r.ok ? { ...r, igUserId: e2.IG_USER_ID } : r;
+  const r = await metaCheck(e2); return r.ok ? { ...r, igUserId: e2.IG_USER_ID, missing } : r;
 }
 export async function metaCheck(env) {
   if (!metaOn(env)) return { ok: false, error: '서버 비밀값 META_ACCESS_TOKEN · IG_USER_ID가 없습니다' };
   try { const j = await graph(`${env.IG_USER_ID}?fields=username,name,followers_count,media_count,media.limit(1){permalink}`, env), out = { ok: true, username: j.username, name: j.name || '', followers: j.followers_count || 0, mediaCount: j.media_count || 0, version: GV(env) };
     const pl = j.media && j.media.data && j.media.data[0] && j.media.data[0].permalink;
     if (pl) { try { out.oembed = (await oembedAuthor(pl, env)) ? 'ok' : 'no'; } catch (e) { out.oembed = e.message; } } else out.oembed = '확인할 게시물이 없음';
+    try { await bizDiscovery(j.username, env); out.bd = 'ok'; } catch (e) { out.bd = e.message; }
     return out; }
   catch (e) { return { ok: false, error: e.message }; }
 }
@@ -109,7 +130,9 @@ export async function igResolve(list, source = '링크', cap = 12, env = {}) {
   const rows = await Promise.all([...byUser.values()].slice(0, cap).map(async u => {
     const recent = u.posts.map(p => ({ url: p.url, likes: p.likes, comments: p.comments, cap: p.cap, at: p.at }));
     try {
-      if (metaOn(env)) { const bd = await bizDiscovery(u.user, env).catch(() => null); if (bd) return { ...bd, recent: recent.concat(bd.recent.filter(p => !recent.some(q => q.url === p.url))).slice(0, 12), source: u.src }; }
+      let bdErr = null;
+      if (metaOn(env)) { const bd = await bizDiscovery(u.user, env).catch(e => { bdErr = e; return null; }); if (bd) return { ...bd, recent: recent.concat(bd.recent.filter(p => !recent.some(q => q.url === p.url))).slice(0, 12), source: u.src }; }
+      if (bdErr) throw bdErr.meta && bdErr.meta.code === 110 ? new Error('비즈니스·크리에이터 계정이 아니거나 없는 계정') : bdErr; // Meta 연동 중에는 막힌 공개 프로필 조회로 넘어가지 않음
       const pr = await profile(u.user), sp = u.posts.filter(p => p.likes != null), eng = sp.length ? sp.reduce((s, p) => s + p.likes + p.comments, 0) / sp.length : 0;
       return { ...pr, er: pr.followers && sp.length ? eng / pr.followers : 0, recent, source: u.src };
     } catch (e) { return { username: u.user, url: IG + u.user + '/', error: e.message, recent, source: u.src }; }
@@ -228,18 +251,27 @@ export async function igCategory(b, env) {
   const bump = (k, w) => { k = k.replace(/[?#].*$/, ''); score.set(k, (score.get(k) || 0) + w); };
   if (metaOn(env)) for (const t of tags) {
     try { calls += tagIds[t] ? 1 : 2; const data = await hashtagTop(t, env, tagIds); usedTags.push(t);
-      data.forEach(x => { const p = x.permalink && parseIg(x.permalink); if (p && p.kind === 'post') bump(IG + 'p/' + p.code + '/', 2 + Math.log10((x.like_count || 0) + (x.comments_count || 0) + 1)); });
+      data.forEach(x => { const w = Math.log10((x.like_count || 0) + (x.comments_count || 0) + 1), p = x.permalink && parseIg(x.permalink); if (p && p.kind === 'post') bump(IG + 'p/' + p.code + '/', 2 + w);
+        for (const mm of String(x.caption || '').matchAll(/(?:^|[^\w.@])@([A-Za-z0-9._]{3,30})/g)) { const u = mm[1].replace(/\.+$/, ''); if (!NOT_HANDLE.has(u.toLowerCase()) && !/^\d+$/.test(u)) bump('@' + u, 1.5 + w); } });
       used.push('#' + t + ' 인기 게시물'); }
     catch (e) { notes.push('#' + t + ': ' + e.message); if (e.meta && e.meta.code === 190) break; }
   }
-  if (!metaOn(env) && env.NAVER_CLIENT_ID && env.NAVER_CLIENT_SECRET && b.naver !== false) {
-    const H = { 'X-Naver-Client-Id': env.NAVER_CLIENT_ID, 'X-Naver-Client-Secret': env.NAVER_CLIENT_SECRET };
-    const harvest = txt => { txt = String(txt || '').replace(/<[^>]+>/g, ' ');
+  let np = Math.max(0, +b.np || 0);
+  if (naverOn(env) && b.naver !== false) {
+    const H = { 'X-Naver-Client-Id': env.NAVER_CLIENT_ID, 'X-Naver-Client-Secret': env.NAVER_CLIENT_SECRET }, cn = cat.replace(/[·・/]/g, ' ');
+    const harvest = txt => { txt = String(txt || '').replace(/<[^>]+>/g, ' ').replace(/&[a-z#0-9]+;/gi, ' ');
       (txt.match(IG_LINK) || []).forEach(l => { const p = parseIg(l); if (p) bump(p.kind === 'post' ? IG + 'p/' + p.code + '/' : '@' + p.user, 2); });
-      for (const m of txt.matchAll(/(?:^|[^\w.@])@([A-Za-z0-9._]{3,30})/g)) { const u = m[1].replace(/\.+$/, ''); if (!NOT_HANDLE.has(u.toLowerCase()) && !/^\d+$/.test(u)) bump('@' + u, 1); } };
-    for (const [api, query] of [['blog', cat + ' 인플루언서 인스타그램'], ['blog', cat + ' 인스타 인플루언서 추천'], ['webkr', cat + ' 인플루언서 인스타그램 팔로워']]) {
-      try { calls++; const r = await fetch(`https://openapi.naver.com/v1/search/${api}.json?display=100&query=${encodeURIComponent(query)}`, { headers: H }), j = await r.json();
-        if (!r.ok) throw new Error(j.errorCode === '024' ? '네이버 개발자센터 앱에 「검색」 API가 추가되지 않았습니다' : (j.errorMessage || r.status));
+      const hit = u => { u = u.replace(/\.+$/, ''); if (u.length >= 3 && !NOT_HANDLE.has(u.toLowerCase()) && !/^\d+$/.test(u) && /[a-z]/i.test(u)) bump('@' + u, 1); };
+      for (const m of txt.matchAll(/(?:^|[^\w.@])@([A-Za-z0-9._]{3,30})/g)) hit(m[1]);
+      for (const m of txt.matchAll(/(?:인스타그램|인스타|instagram|insta)\s*(?:아이디|계정|id)?\s*[:：]\s*@?([A-Za-z0-9._]{3,30})/gi)) hit(m[1]); };
+    // 검색어 목록(카테고리 이름 + 해시태그)을 돌아가며, 한 바퀴 돌면 다음 100건으로
+    const Q = [[ 'blog', cn + ' 인플루언서 인스타그램' ], [ 'blog', cn + ' 인스타 인플루언서 추천' ], [ 'webkr', cn + ' 인플루언서 인스타그램 팔로워' ]]
+      .concat((b.ntags || []).slice(0, 12).map(t => [ 'blog', String(t).replace(/^#/, '') + ' 인스타그램 인플루언서' ]));
+    for (let k = 0; k < 3; k++, np++) {
+      const [api, query] = Q[np % Q.length], start = 1 + 100 * Math.floor(np / Q.length);
+      if (start > 1000) { np = 0; break; }
+      try { calls++; const r = await fetch(`https://openapi.naver.com/v1/search/${api}.json?display=100&start=${start}&query=${encodeURIComponent(query)}`, { headers: H }), j = await r.json();
+        if (!r.ok) throw new Error(naverErr(j, r.status));
         (j.items || []).forEach(it => harvest((it.link || '') + ' ' + (it.title || '') + ' ' + (it.description || ''))); if (!used.includes('네이버 검색')) used.push('네이버 검색'); }
       catch (e) { notes.push('네이버 검색 실패: ' + e.message); break; }
     }
@@ -247,11 +279,15 @@ export async function igCategory(b, env) {
   const prior = (b.queue || []).filter(k => !skip.has(String(k).toLowerCase()));
   const fresh = [...score.entries()].sort((a, c) => c[1] - a[1]).map(e => e[0]).filter(k => !skip.has(k.toLowerCase()) && !prior.includes(k));
   const queue = prior.concat(fresh);
-  if (!queue.length) return { rows: [], queue: [], checked: [], used, notes, usedTags, tagIds, need: !metaOn(env) && !used.length, meta: metaOn(env) };
+  if (!queue.length) { if (b.oeOff && metaOn(env) && !naverOn(env)) notes.push(NO_SOURCE); return { rows: [], queue: [], checked: [], used, notes, usedTags, tagIds, np, need: !metaOn(env) && !used.length, meta: metaOn(env), oeOff: !!b.oeOff }; }
   // 이번에 확인할 몫: 게시물 2건(작성자 확인 + 프로필), @계정 1건
+  let oeOff = false; const firstPost = metaOn(env) && queue.find(k => !k.startsWith('@'));
+  if (firstPost) { calls++; try { await oembedAuthor(firstPost, env); } catch (e) { if (e.meta && e.meta.code === 10) { oeOff = true; notes.push(e.message.replace('작성자 확인(oEmbed) 실패: ', '') + (naverOn(env) ? ' → 승인 전까지는 네이버 검색으로 찾은 @계정을 확인합니다' : ' → ' + NO_SOURCE)); } } }
   const take = [], rest = []; let cost = 0; const budget = Math.max(10, 44 - calls);
-  for (const k of queue) { const c = k.startsWith('@') ? 1 : 2; if (take.length < 24 && cost + c <= budget) { take.push(k); cost += c; } else rest.push(k); }
+  for (const k of queue) { if (oeOff && !k.startsWith('@')) { rest.push(k); continue; } const c = k.startsWith('@') ? 1 : 2; if (take.length < 24 && cost + c <= budget) { take.push(k); cost += c; } else rest.push(k); }
   const out = await igResolve(take, used.length ? used.join(' · ') : '이전 후보', 24, env);
   const rows = out.rows.filter(r => !r.error).sort((a, c) => (c.followers || 0) - (a.followers || 0));
-  return { rows, queue: rest.slice(0, 400), checked: take, failed: out.rows.filter(r => r.error).length + out.errors.length, used, notes, usedTags, tagIds, found: score.size, meta: metaOn(env) };
+  const why = [...new Set(out.rows.filter(r => r.error).map(r => r.error).concat(out.errors.map(e => e.error)))];
+  if (!rows.length && why.length) notes.push('계정 ' + take.length + '개를 확인했지만 실패: ' + why.slice(0, 2).join(' / '));
+  return { rows, np, oeOff, queue: rest.slice(0, 400), checked: take, failed: out.rows.filter(r => r.error).length + out.errors.length, used, notes, usedTags, tagIds, found: score.size, meta: metaOn(env) };
 }

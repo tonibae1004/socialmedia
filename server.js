@@ -123,7 +123,7 @@ const INTEGRATIONS = {
   higgs: () => !!env('HIGGSFIELD_API_KEY'), slack: () => !!env('SLACK_WEBHOOK_URL'), kakao: () => !!env('KAKAO_ALIMTALK_KEY'),
 };
 const igMod = import('./worker/ig.mjs'), snsMod = import('./worker/sns.mjs');
-app.get('/api/integrations', auth, async (req, res) => res.json({ metaSrc: envx().META_SRC, metaAt: envx().META_AT || '', ...(await igMod).igCaps(envx()), ...(await snsMod).snsCaps(envx()), ...Object.fromEntries(Object.entries(INTEGRATIONS).map(([k, f]) => [k, f()])) }));
+app.get('/api/integrations', auth, async (req, res) => res.json({ metaSrc: envx().META_SRC, metaAt: envx().META_AT || '', naverSrc: envx().NAVER_SRC, naverAt: envx().NAVER_AT || '', ...(await igMod).igCaps(envx()), ...(await snsMod).snsCaps(envx()), ...Object.fromEntries(Object.entries(INTEGRATIONS).map(([k, f]) => [k, f()])) }));
 // ---------- 인스타그램 발굴(검색어·링크 → 실제 계정) · 발송 (Worker와 같은 모듈) ----------
 app.post('/api/ig/resolve', auth, async (req, res) => { try { res.json(await (await igMod).igResolve((req.body || {}).links, '링크', 12, envx())); } catch (e) { res.status(502).json({ error: e.message }); } });
 app.get('/api/ig/discover', auth, async (req, res) => { try { res.json(await (await igMod).igDiscover(req.query.q, envx())); } catch (e) { res.status(400).json({ error: e.message }); } });
@@ -134,9 +134,16 @@ app.get('/api/sns/discover', auth, async (req, res) => { try { res.json(await (a
 // 관리 화면에서 넣은 Meta 토큰 (화면으로 돌려주지 않음) — Worker의 KV 'cfg:meta'와 같은 역할
 const META_FILE = DATA_FILE.replace(/\.json$/, '') + '-meta.json';
 let metaCfg = (() => { try { return JSON.parse(fs.readFileSync(META_FILE, 'utf8')); } catch { return {}; } })();
-function envx() { return metaCfg.token ? { ...process.env, META_ACCESS_TOKEN: metaCfg.token, IG_USER_ID: metaCfg.igUserId || process.env.IG_USER_ID, META_SRC: 'ui', META_AT: metaCfg.at || '' } : { ...process.env, META_SRC: process.env.META_ACCESS_TOKEN ? 'secret' : '' }; }
+const NAVER_FILE = DATA_FILE.replace(/\.json$/, '') + '-naver.json';
+let naverCfg = (() => { try { return JSON.parse(fs.readFileSync(NAVER_FILE, 'utf8')); } catch { return {}; } })();
+const naverEnv = () => naverCfg.id ? { NAVER_CLIENT_ID: naverCfg.id, NAVER_CLIENT_SECRET: naverCfg.secret, NAVER_SRC: 'ui', NAVER_AT: naverCfg.at || '' } : { NAVER_SRC: process.env.NAVER_CLIENT_ID ? 'secret' : '' };
+function envx() { return { ...envm(), ...naverEnv() }; }
+function envm() { return metaCfg.token ? { ...process.env, META_ACCESS_TOKEN: metaCfg.token, IG_USER_ID: metaCfg.igUserId || process.env.IG_USER_ID, META_SRC: 'ui', META_AT: metaCfg.at || '' } : { ...process.env, META_SRC: process.env.META_ACCESS_TOKEN ? 'secret' : '' }; }
 app.post('/api/settings/meta', auth, staff, async (req, res) => { const b = req.body || {}, r = await (await igMod).metaVerify(b.token, b.igUserId || envx().IG_USER_ID, envx()); if (!r.ok) return res.status(400).json(r);
   metaCfg = { token: String(b.token).trim(), igUserId: r.igUserId, at: new Date().toISOString() }; fs.mkdirSync(path.dirname(META_FILE), { recursive: true }); fs.writeFileSync(META_FILE, JSON.stringify(metaCfg), { mode: 0o600 }); res.json(r); });
+app.post('/api/settings/naver', auth, staff, async (req, res) => { const b = req.body || {}, r = await (await igMod).naverVerify(b.id, b.secret); if (!r.ok) return res.status(400).json(r);
+  naverCfg = { id: String(b.id).trim(), secret: String(b.secret).trim(), at: new Date().toISOString() }; fs.mkdirSync(path.dirname(NAVER_FILE), { recursive: true }); fs.writeFileSync(NAVER_FILE, JSON.stringify(naverCfg), { mode: 0o600 }); res.json(r); });
+app.delete('/api/settings/naver', auth, staff, (req, res) => { naverCfg = {}; try { fs.unlinkSync(NAVER_FILE); } catch { } res.json({ ok: true }); });
 app.delete('/api/settings/meta', auth, staff, (req, res) => { metaCfg = {}; try { fs.unlinkSync(META_FILE); } catch { } res.json({ ok: true }); });
 app.post('/api/ig/send', auth, staff, async (req, res) => { try { res.json(await (await igMod).igSend(req.body || {}, envx())); } catch (e) { res.status(400).json({ error: e.message }); } });
 
