@@ -34,7 +34,7 @@ const NAV = [
   ['grp', '콘텐츠 제작'], ['img', '이미지 생성'], ['vid', '영상 생성'], ['lib', '라이브러리'],
   ['grp', '소셜미디어 관리'], ['cal', '캘린더·캠페인'], ['comp', '경쟁사 모니터링'],
   ['grp', '인플루언서'], ['ifind', '인플루언서 발굴·등록'], ['icamp', '컨택 관리'],
-  ['grp', '평판'], ['rep', '리뷰 모니터링'],
+  ['grp', '평판'], ['rep', '브랜드 관리'],
   ['grp', '관리'], ['admin', '관리'],
 ].filter(x => x[0] !== '');
 const TITLES = Object.fromEntries(NAV.filter(x => x[0] !== 'grp').map(x => [x[0], x[1]]));
@@ -99,7 +99,7 @@ function vDash() {
    ${table(['순위 · 소재', '광고비', '매출', 'ROAS', 'CTR', '클릭'], crs.map((x, i) => [`${i + 1}. ${esc(x.name)}`, fmt(x.spend), fmt(x.rev), x.roas.toFixed(2), pct(x.ctr, 2), fmt(x.clicks)]))}</div>
   <div class="card"><h3>② 광고 외 콘텐츠 현황 (반응 우수순)</h3>${tabs('cp', [['all', '전체'], ...CONTENT_PLATFORMS.map(x => [x, x])], sub('cp', 'all'))}
    ${table(['콘텐츠', '플랫폼', '좋아요', '댓글', '공유'], items.filter(x => sub('cp', 'all') === 'all' || x.platform === sub('cp', 'all')).slice(0, 8).map(x => [esc(x.title), x.platform, fmt(x.likes), fmt(x.comments), fmt(x.shares)]))}</div>
-  <div class="grid g2"><div class="card"><h3>③ 키워드 분석 (콘텐츠 통합 감성)</h3>${ss.real ? `<div class="ok-box">✔ 평판 › 수집한 링크 ${fmt(repItems(b).length)}개의 실제 본문·댓글 ${fmt(ss.total)}건 기준 <a data-act="go" data-p="rep" style="cursor:pointer">원문 보기 ↗</a></div>` : '<div class="bad-box">⚠ 샘플 데이터입니다. 평판 › 리뷰 모니터링에서 링크를 수집하면 실데이터로 바뀝니다.</div>'}
+  <div class="grid g2"><div class="card"><h3>③ 키워드 분석 (콘텐츠 통합 감성)</h3>${ss.real ? `<div class="ok-box">✔ 평판 › 브랜드 관리에서 수집한 글 ${fmt(repItems(b).length)}건의 실제 본문·댓글 ${fmt(ss.total)}건 기준 <a data-act="go" data-p="rep" style="cursor:pointer">원문 보기 ↗</a></div>` : '<div class="bad-box">⚠ 샘플 데이터입니다. 평판 › 리뷰 모니터링에서 링크를 수집하면 실데이터로 바뀝니다.</div>'}
     <div class="row"><span class="tag ok">긍정 ${fmt(ss.P)}</span><span class="tag">중립 ${fmt(ss.neu)}</span><span class="tag bad">부정 ${fmt(ss.N)}</span><span>감성지수 <b>${ss.score.toFixed(2)}</b></span></div>
     <h4>긍정 키워드</h4>${ss.pos.slice(0, 5).map(x => `<div class="row"><span style="width:90px">${esc(x.k)}</span>${bar(x.n, ss.pos[0].n)}<small>${x.n}</small></div>`).join('')}
     <h4>부정 키워드</h4>${ss.neg.slice(0, 5).map(x => `<div class="row"><span style="width:90px">${esc(x.k)}</span>${bar(x.n, ss.neg[0].n, 'var(--bad)')}<small>${x.n}</small></div>`).join('')}</div>
@@ -336,9 +336,9 @@ const negGroup = w => (NEG_GROUP.find(([re]) => re.test(w)) || [, w.replace(/^�
 function repItems(b) { return (S.rep || []).filter(r => b === 'all' || r.b === b); }
 function repMentions(b) {
   return repItems(b).flatMap(r => [
-    ...((r.limited && !r.text) || (r.extra && r.extra.profile) ? [] : [{ ...r.body, kind: '본문', text: [r.title, r.text].filter(Boolean).join(' — '), author: r.author, date: r.date, url: r.url, src: r.sourceName, rid: r.id, b: r.b }]), // 회원 전용 등 본문을 못 가져온 링크는 언급으로 세지 않음
-    ...(r.comments || []).map(c => ({ ...c, kind: '댓글', date: c.date || r.date, url: r.url, src: r.sourceName, rid: r.id, b: r.b, post: r.title })),
-  ]).filter(m => m.text);
+    ...((r.limited && !r.text) || (r.extra && r.extra.profile) ? [] : [{ ...r.body, kind: r.via === 'search' ? '검색' : '본문', text: [r.title, r.text].filter(Boolean).join(' — '), author: r.author, date: r.date, url: r.url, src: r.sourceName, rid: r.id, b: r.b, key: 'b', done: (r.done || []).includes('b') }]), // 회원 전용 등 본문을 못 가져온 링크는 언급으로 세지 않음
+    ...(r.comments || []).map((c, i) => ({ ...c, kind: '댓글', date: c.date || r.date, url: r.url, src: r.sourceName, rid: r.id, b: r.b, post: r.title, key: 'c' + i, done: (r.done || []).includes('c' + i) })),
+  ]).filter(m => m.text).map(m => ({ ...m, topic: repTopic(m.text) })); // 댓글은 자기 글만으로 분류 (영상 제목 주제가 묻어나지 않게)
 }
 function repSummary(b) { // 대시보드·평판 공용 실데이터 요약 (sentimentSummary와 같은 모양)
   const ms = repMentions(b), cnt = { 긍정: 0, 부정: 0, 중립: 0 }, pk = {}, nk = {}, EMO = /^[ㅠㅜㅎ]+$|^[^\p{L}\p{N}]+$/u; // 이모티콘은 판정에만 쓰고 키워드 통계에서는 제외
@@ -353,42 +353,118 @@ function repTrend(ms) { // 최근 30일 일별 감성지수 (언급 없는 날�
   let last = 0; const vals = days.map(d => { const x = by[d]; if (x && x.p + x.n) last = (x.p - x.n) / (x.p + x.n); return last; });
   return { vals, days, by, active: days.filter(d => by[d]).length };
 }
+// ---------- 브랜드 관리 (브랜드 평판 모니터링) ----------
+const REP_CHK = { naver_blog: '네이버 블로그', naver_cafe: '네이버 카페', naver_news: '네이버 뉴스', google_news: '구글 뉴스', youtube: '유튜브', instagram: '인스타그램', x: 'X', threads: '스레드', community: '커뮤니티', web: '웹문서' };
+const REP_CH = [...Object.values(REP_CHK), '네이버 쇼핑라이브', '웹페이지'];
+const REP_CH_HOW = { naver_blog: '관리 › API 연동 › 네이버 검색 API 키 필요', naver_cafe: '네이버 검색 API 키 필요', naver_news: '네이버 검색 API 키 필요', community: '네이버 검색 API 키 필요 (웹문서 중 커뮤니티 사이트)', web: '네이버 검색 API 키 필요', instagram: 'Meta 토큰 필요 (브랜드명 해시태그 게시물)', x: 'X API 유료 요금제 토큰(X_BEARER_TOKEN) 필요', threads: 'Threads API 토큰(THREADS_ACCESS_TOKEN) 필요' };
+// 주제 분류 — 가장 많이 걸린 주제 하나로 배정(비율 합계 100%)
+const REP_TOPICS = [
+  ['CS·A/S', /A\/S|에이에스|AS ?센터|서비스 ?센터|수리|교환|환불|반품|보증|고장|불량|하자|결함/g],
+  ['고객 응대', /상담|고객 ?센터|응대|문의|답변|친절|직원|매장|연락|전화|챗봇/g],
+  ['제품·서비스', /제품|상품|기능|구성|옵션|사용법|어플|업데이트|호환|연동|블루투스|펌웨어|서비스|신제품|출시|라인업/g],
+  ['효과·성능', /효과|성능|음질|화질|품질|소리|사운드|배터리|속도|내구|성분|효능|흡수|보습|발림|착용감|노이즈|출력|저음|고음|해상도/g],
+  ['가격', /가격|가성비|비싸|비쌈|저렴|싸게|싸다|할인|세일|쿠폰|최저가|만 ?원|공구가|가격대|부담/g],
+  ['디자인', /디자인|색상|컬러|예쁘|이쁘|외관|모양|패키지|포장|감성|스타일|마감|사이즈|크기|무게/g],
+  ['배송·재고', /배송|택배|도착|출고|품절|재고|입고|발송/g],
+  ['브랜드 인지·홍보', /광고|홍보|이벤트|협찬|체험단|공구|공동구매|프로모션|런칭|팝업|캠페인|앰배서더|인지도/g],
+];
+function repTopic(t) {
+  const s = String(t || ''); let best = '기타', n = 0;
+  for (const [k, re] of REP_TOPICS) { const c = (s.match(re) || []).length; if (c > n) { n = c; best = k; } }
+  return best;
+}
+const sbar = parts => { const t = parts.reduce((s, p) => s + p[0], 0) || 1; return `<div class="sbar">${parts.filter(p => p[0]).map(([v, c, tl]) => `<i style="width:${v / t * 100}%;background:${c}" title="${esc(tl)} ${v}"></i>`).join('')}</div>`; };
+const SC = { 긍정: 'var(--ok)', 중립: '#9aa3b5', 부정: 'var(--bad)' };
+const repKw = b => ((S.rep || []).find(r => r.b === b && r.via === 'search' && r.kw) || {}).kw || brandName(b).replace(/\s*\(.*?\)\s*/g, ' ').trim();
+
 function vRep() {
-  const b = curBrand(), items = repItems(b), ms = repMentions(b), su = repSummary(b), srv = MODE === 'server';
-  const fl = sub('rl', '전체'), fs = sub('rs', '전체'), srcs = [...new Set(items.map(r => r.sourceName))];
+  const b = curBrand(), all = repItems(b), items = all.filter(r => r.via !== 'search'), found = all.filter(r => r.via === 'search');
+  const ms = repMentions(b), su = repSummary(b), srv = MODE === 'server', caps = (S.apis || {}).brandCh || {}, st = (SUB.repSt || {})[b] || (b === 'all' ? SUB.repStLast : null) || null;
+  const fl = sub('rl', '전체'), fs = sub('rs', '전체'), srcs = REP_CH.filter(c => ms.some(m => m.src === c)).concat([...new Set(ms.map(m => m.src))].filter(c => !REP_CH.includes(c)));
   const list = ms.filter(m => (fl === '전체' || m.label === fl) && (fs === '전체' || m.src === fs)).sort((a, b2) => String(b2.date).localeCompare(String(a.date)));
   const tr = repTrend(ms), bsel = b === 'all' ? S.brands[0].id : b;
   const T7 = today().getTime() - 7 * 864e5, T30 = today().getTime() - 30 * 864e5, negMs = ms.filter(m => m.label === '부정');
   const alerts = su.neg.slice(0, 8).map(x => { const hits = negMs.filter(m => (m.neg || []).some(w => negGroup(w) === x.k)), now = hits.filter(m => Date.parse(m.date) >= T7).length, prev = hits.filter(m => { const t = Date.parse(m.date); return t >= T30 && t < T7; }).length / 3.3; return { ...x, hits, now, prev, hit: now >= 2 && now >= Math.max(1, prev) * S.thr }; });
   const MAN = { '결함': '1) 접수 즉시 사과·교환 안내 2) 불량 사진 수집 3) 제조사 품질팀 에스컬레이션', '지연': '1) 현재 위치·예상 도착일 안내 2) 보상 정책 확인 3) 공지/FAQ 게시', '불친절': '1) 해당 지점 사실 확인 2) 고객 직접 연락·사과 3) 응대 교육', '가격': '1) 가치 소구 콘텐츠 강화 2) 분할결제 안내', 'A/S': '1) A/S 접수·소요 기간 안내 2) 대체품 제공 검토', '배송 늦음': '1) 택배사 조회 안내 2) 사과 쿠폰 검토', '연결 끊김': '1) 펌웨어·연결 가이드 링크 안내 2) 원격 상담', '재고': '1) 입고 일정 공지 2) 재입고 알림 신청 안내' };
   const best = ms.filter(m => m.label === '긍정' && m.text.length >= 20).sort((a, b2) => b2.score - a.score || b2.text.length - a.text.length).slice(0, 4);
-  const bySrc = srcs.map(s => { const x = ms.filter(m => m.src === s), p = x.filter(m => m.label === '긍정').length, n = x.filter(m => m.label === '부정').length; return [esc(s), fmt(items.filter(r => r.sourceName === s).length), fmt(x.length), `<span class="up">${fmt(p)}</span>`, `<span class="dn">${fmt(n)}</span>`, fmt(x.length - p - n), ((p - n) / ((p + n) || 1)).toFixed(2)]; });
-  const mention = m => `<a class="item rep-m" href="${esc(safeUrl(m.url))}" target="_blank" rel="noopener" title="원문 열기"><div class="row">${sentTag(m.label)}<span class="tag">${esc(m.src)}</span><span class="tag">${m.kind}</span><b>${esc(m.author || '익명')}</b><small class="muted">${shortD(m.date)}</small><small class="muted">점수 ${m.score}</small>${m.post ? `<small class="muted">· ${esc(cut(m.post, 40))}</small>` : ''}<span class="muted" style="margin-left:auto">원문 ↗</span></div><span>${esc(cut(m.text, 220))}</span>${(m.pos || []).length || (m.neg || []).length ? `<small>${(m.pos || []).map(w => `<span class="up">+${esc(w)}</span>`).join(' ')} ${(m.neg || []).map(w => `<span class="dn">−${esc(w)}</span>`).join(' ')}</small>` : ''}</a>`;
-  return `<div class="card"><h3>① 링크 등록 → 실데이터 수집</h3>
-  <p class="note">인스타그램 · 네이버 블로그 · 네이버 카페 · 네이버 쇼핑라이브 · 일반 웹페이지 링크를 한 줄에 하나씩 붙여넣으세요. 서버가 원문과 댓글을 직접 가져와 긍정·부정·중립을 판정하고, 아래 브랜드 평판 지표에 바로 반영합니다.</p>
-  ${srv ? '' : '<div class="bad-box">⚠ 지금은 백엔드 없이 실행 중(로컬 데모)이라 링크를 수집할 수 없습니다. 운영 주소(서버 모드)에서 사용하세요.</div>'}
-  <form class="list" data-form="repadd"><textarea id="repurls" placeholder="https://blog.naver.com/아이디/글번호&#10;https://cafe.naver.com/카페/글번호&#10;https://view.shoppinglive.naver.com/replays/방송번호&#10;https://www.instagram.com/p/게시물코드/"></textarea>
-  <div class="row"><label class="inline">브랜드 <select id="repb">${S.brands.map(x => `<option value="${x.id}" ${x.id === bsel ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label><button class="btn primary" ${srv ? '' : 'disabled'}>수집 + 감성 분석</button>${items.length ? `<button type="button" class="btn" data-act="represync">전체 다시 수집 (${items.length})</button>` : ''}<span id="repprog" class="muted"></span></div></form>
+  const mention = m => `<a class="item rep-m" href="${esc(safeUrl(m.url))}" target="_blank" rel="noopener" title="원문 열기"><div class="row">${sentTag(m.label)}<span class="tag">${esc(m.src)}</span><span class="tag">${m.kind}</span><span class="tag">${esc(m.topic)}</span><b>${esc(m.author || '익명')}</b><small class="muted">${shortD(m.date)}</small><small class="muted">점수 ${m.score}</small>${m.post ? `<small class="muted">· ${esc(cut(m.post, 40))}</small>` : ''}<span class="muted" style="margin-left:auto">원문 ↗</span></div><span>${esc(cut(m.text, 220))}</span>${(m.pos || []).length || (m.neg || []).length ? `<small>${(m.pos || []).map(w => `<span class="up">+${esc(w)}</span>`).join(' ')} ${(m.neg || []).map(w => `<span class="dn">−${esc(w)}</span>`).join(' ')}</small>` : ''}</a>`;
+  const issue = m => `<div class="item ${m.done ? 'muted' : ''}"><div class="row">${m.done ? '<span class="tag ok">대응 완료</span>' : '<span class="tag bad">미대응</span>'}<span class="tag">${esc(m.topic)}</span><span class="tag">${m.kind}</span><b>${esc(m.author || '익명')}</b><small class="muted">${shortD(m.date)} · 점수 ${m.score}</small><button class="btn sm" style="margin-left:auto" data-act="repdone" data-id="${m.rid}" data-k="${esc(m.key)}">${m.done ? '미대응으로' : '대응 완료'}</button></div>
+    <a href="${esc(safeUrl(m.url))}" target="_blank" rel="noopener">${esc(cut(m.text, 200))} ↗</a>${(m.neg || []).length ? `<small>${m.neg.map(w => `<span class="dn">−${esc(w)}</span>`).join(' ')}</small>` : ''}</div>`;
+
+  // ① 채널별 언급 분포
+  const chs = REP_CH.map(c => { const x = ms.filter(m => m.src === c); return { c, n: x.length, p: x.filter(m => m.label === '긍정').length, ng: x.filter(m => m.label === '부정').length, key: Object.keys(REP_CHK).find(k => REP_CHK[k] === c) }; })
+    .concat(srcs.filter(c => !REP_CH.includes(c)).map(c => { const x = ms.filter(m => m.src === c); return { c, n: x.length, p: x.filter(m => m.label === '긍정').length, ng: x.filter(m => m.label === '부정').length }; }));
+  const chMax = Math.max(1, ...chs.map(x => x.n)), chState = x => { if (x.n) return ''; if (!x.key) return null; const s = st && st[x.key]; if (typeof s === 'string' && s.startsWith('실패')) return `<small class="dn">${esc(s)}</small>`; if (caps[x.key] === false || s === 'off') return `<small class="muted">미연동 — ${esc(REP_CH_HOW[x.key] || '')}</small>`; return '<small class="muted">언급 없음</small>'; };
+  const chRows = chs.map(x => ({ x, s: chState(x) })).filter(o => o.s !== null);
+  const pri = REP_CH.concat(srcs).filter((c, i, a) => a.indexOf(c) === i).map(c => ({ c, ns: negMs.filter(m => m.src === c).sort((a, b2) => (a.done - b2.done) || a.score - b2.score || String(b2.date).localeCompare(String(a.date))) })).filter(x => x.ns.length);
+  // ② 긍정/부정 키워드
+  const kwList = (arr, sign) => arr.slice(0, 10).map((x, i) => { const hits = ms.filter(m => sign > 0 ? (m.pos || []).includes(x.k) : (m.neg || []).some(w => negGroup(w) === x.k)).sort((a, b2) => sign > 0 ? b2.score - a.score : a.score - b2.score);
+    return `<details class="item"><summary class="row"><b style="width:22px">${i + 1}</b><span style="width:110px">${esc(x.k)}</span>${bar(x.n, arr[0].n, sign > 0 ? 'var(--ok)' : 'var(--bad)')}<small>${fmt(x.n)}건</small></summary><div class="list">${hits.slice(0, 3).map(mention).join('')}</div></details>`; }).join('') || '<p class="muted">없음</p>';
+  const topPosts = (lab, dir) => ms.filter(m => m.label === lab).sort((a, b2) => dir * (a.score - b2.score) || b2.text.length - a.text.length).slice(0, 3);
+  // ③ 주제별
+  const tps = [...REP_TOPICS.map(t => t[0]), '기타'].map(k => { const x = ms.filter(m => m.topic === k); return { k, x, n: x.length, p: x.filter(m => m.label === '긍정').length, ng: x.filter(m => m.label === '부정').length }; }).filter(t => t.n).sort((a, b2) => (a.k === '기타') - (b2.k === '기타') || b2.n - a.n);
+  const tMax = Math.max(1, ...tps.map(t => t.n));
+  const leg = `<div class="row" style="gap:12px;margin:6px 0"><small><i class="dot" style="background:${SC.긍정}"></i>긍정</small><small><i class="dot" style="background:${SC.중립}"></i>중립</small><small><i class="dot" style="background:${SC.부정}"></i>부정</small></div>`;
+  const stack = (n, p, ng, mx) => `<div style="flex:1;min-width:80px"><div style="width:${Math.max(2, n / mx * 100)}%">${sbar([[p, SC.긍정, '긍정'], [n - p - ng, SC.중립, '중립'], [ng, SC.부정, '부정']])}</div></div>`;
+
+  return `<div class="card"><h3>브랜드 키워드 모니터링 — 네이버·구글·유튜브·SNS 언급 수집</h3>
+  <p class="note">브랜드 키워드로 채널별 언급을 한 번에 모아 긍정·부정·주제를 판정합니다. 다시 검색하면 새 글만 추가되고 같은 글은 갱신됩니다.</p>
+  ${srv ? '' : '<div class="bad-box">⚠ 지금은 백엔드 없이 실행 중(로컬 데모)이라 수집할 수 없습니다. 운영 주소(서버 모드)에서 사용하세요.</div>'}
+  <form class="row" data-form="repsearch"><label class="inline">브랜드 <select id="repb">${S.brands.map(x => `<option value="${x.id}" ${x.id === bsel ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
+   <input id="repkw" value="${esc(repKw(bsel))}" placeholder="브랜드 키워드 (예: 바워스앤윌킨스)" style="flex:1;min-width:180px"><button class="btn primary" ${srv ? '' : 'disabled'}>채널 전체 검색</button>${found.length ? `<button type="button" class="btn" data-act="repclear">검색 결과 비우기 (${fmt(found.length)})</button>` : ''}<span id="repsprog" class="muted"></span></form>
+  <div class="row" style="flex-wrap:wrap;gap:6px;margin-top:8px">${Object.entries(REP_CHK).map(([k, c]) => { const s = st && st[k], on = caps[k] !== false && s !== 'off', fail = typeof s === 'string' && s.startsWith('실패'); return `<span class="tag ${fail ? 'bad' : on ? 'ok' : 'warn'}" title="${esc(fail ? s : on ? '' : REP_CH_HOW[k] || '')}">${esc(c)} ${fail ? '실패' : on ? (typeof s === 'number' ? s + '건' : '연동') : '미연동'}</span>`; }).join('')}</div>
+  ${caps.naver_blog === false ? '<p class="note">네이버 블로그·카페·뉴스·커뮤니티는 <b>관리 › API 연동 › 네이버 검색 API</b>에 키를 넣으면 함께 수집됩니다.</p>' : ''}</div>
+  ${ms.length ? `
+  <div class="kpis"><div class="kpi"><small>수집 글 (검색 + 링크)</small><b>${fmt(all.length)}</b></div><div class="kpi"><small>전체 언급 (본문+댓글)</small><b>${fmt(su.total)}</b></div><div class="kpi"><small>긍정</small><b class="up">${fmt(su.P)} <small>${pct(su.P / (su.total || 1))}</small></b></div><div class="kpi"><small>부정</small><b class="dn">${fmt(su.N)} <small>${pct(su.N / (su.total || 1))}</small></b></div><div class="kpi"><small>미대응 부정</small><b class="dn">${fmt(negMs.filter(m => !m.done).length)}</b></div></div>
+  <div class="card"><h3>① 채널별 언급 분포 — ${esc(brandName(b))}</h3>${leg}
+   <div class="list">${chRows.map(({ x, s }) => `<div class="row"><span style="width:120px">${esc(x.c)}</span>${x.n ? stack(x.n, x.p, x.ng, chMax) + `<small style="width:150px">${fmt(x.n)}건 · <span class="up">긍정 ${fmt(x.p)}</span> · <span class="dn">부정 ${fmt(x.ng)}</span></small>` : s}</div>`).join('')}</div>
+   <h4 style="margin-top:16px">채널별 우선 대응 이슈 — 부정 글·댓글 (점수가 낮을수록 위)</h4>
+   ${pri.length ? pri.map(({ c, ns }) => { const open = ns.filter(m => !m.done).length; return `<details class="item ${open ? 'bad-box' : ''}" ${open && pri.length <= 3 ? 'open' : ''}><summary class="row"><b>${esc(c)}</b><span>부정 ${fmt(ns.length)}건</span>${open ? `<span class="tag bad">미대응 ${fmt(open)}</span>` : '<span class="tag ok">모두 대응</span>'}</summary><div class="list">${ns.slice(0, 10).map(issue).join('')}${ns.length > 10 ? `<small class="muted">외 ${fmt(ns.length - 10)}건 — 아래 「언급 원문」에서 부정·${esc(c)}로 거르면 모두 볼 수 있습니다</small>` : ''}</div></details>`; }).join('') : '<p class="muted">부정 글이 없습니다.</p>'}</div>
+  <div class="card"><h3>② 긍정 / 부정 비율 · 키워드 TOP 10</h3>
+   ${sbar([[su.P, SC.긍정, '긍정'], [su.neu, SC.중립, '중립'], [su.N, SC.부정, '부정']])}
+   <div class="row" style="gap:14px;margin:6px 0 12px"><span class="up">긍정 ${pct(su.P / (su.total || 1))} (${fmt(su.P)})</span><span class="muted">중립 ${pct(su.neu / (su.total || 1))} (${fmt(su.neu)})</span><span class="dn">부정 ${pct(su.N / (su.total || 1))} (${fmt(su.N)})</span><span class="muted">감성지수 ${su.score.toFixed(2)}</span></div>
+   <div class="grid g2"><div><h4>긍정 키워드 TOP 10 <small class="muted">— 누르면 해당 글</small></h4><div class="list">${kwList(su.pos, 1)}</div></div><div><h4>부정 키워드 TOP 10 <small class="muted">— 누르면 해당 글</small></h4><div class="list">${kwList(su.neg, -1)}</div></div></div>
+   <div class="grid g2" style="margin-top:12px"><div><h4>주요 긍정 글</h4><div class="list">${topPosts('긍정', -1).map(mention).join('') || '<p class="muted">없음</p>'}</div></div><div><h4>주요 부정 글</h4><div class="list">${topPosts('부정', 1).map(mention).join('') || '<p class="muted">없음</p>'}</div></div></div></div>
+  <div class="card"><h3>③ 주제별 이슈 비율</h3><p class="note">글마다 가장 많이 언급된 주제 하나로 분류합니다 (CS·A/S, 고객 응대, 제품·서비스, 효과·성능, 가격, 디자인, 배송·재고, 브랜드 인지·홍보). 주제를 누르면 해당 부정 글이 열립니다.</p>${leg}
+   <div class="list">${tps.map(t => `<details class="item"><summary class="row"><span style="width:130px"><b>${esc(t.k)}</b></span>${stack(t.n, t.p, t.ng, tMax)}<small style="width:190px">${pct(t.n / (ms.length || 1))} · ${fmt(t.n)}건 · <span class="dn">부정 ${pct(t.ng / (t.n || 1))}</span></small></summary><div class="list">${t.x.filter(m => m.label === '부정').sort((a, b2) => a.score - b2.score).slice(0, 5).map(mention).join('') || '<p class="muted">부정 글 없음</p>'}</div></details>`).join('')}</div></div>` : ''}
+  <div class="card"><h3>④ 링크 등록 → 실데이터 수집 (검색에 안 잡힌 글 추가)</h3>
+  <p class="note">유튜브 영상 · 인스타그램 · 네이버 블로그 · 네이버 카페 · 네이버 쇼핑라이브 · 일반 웹페이지 링크를 한 줄에 하나씩 붙여넣으세요. 서버가 원문과 댓글을 직접 가져와 감성·주제를 판정하고 위 지표에 반영합니다. 브랜드는 위에서 고른 브랜드로 저장됩니다.</p>
+  <form class="list" data-form="repadd"><textarea id="repurls" placeholder="https://www.youtube.com/watch?v=영상ID&#10;https://blog.naver.com/아이디/글번호&#10;https://cafe.naver.com/카페/글번호&#10;https://www.instagram.com/p/게시물코드/"></textarea>
+  <div class="row"><button class="btn primary" ${srv ? '' : 'disabled'}>수집 + 감성 분석</button>${items.length ? `<button type="button" class="btn" data-act="represync">등록 링크 다시 수집 (${items.length})</button>` : ''}<span id="repprog" class="muted"></span></div></form>
   ${(SUB.repErr || []).length ? `<div class="bad-box">${SUB.repErr.map(e => `✕ ${esc(e.input)} — ${esc(e.error)}`).join('<br>')}</div>` : ''}
-  <p class="note">수집 범위: 블로그 본문·댓글 / 카페 공개 글 본문·댓글(회원 전용 글은 제목만) / 쇼핑라이브 방송 정보·채팅 / 인스타그램 공개 미리보기(캡션·좋아요·댓글 수, 우리 비즈니스 계정 게시물은 Graph API 연동 시 댓글까지). 감성 판정은 한국어 감성 사전(부정어·역접 처리) 기준입니다.</p></div>
-  ${items.length ? `
-  <div class="card"><h3>② 브랜드 평판 — ${esc(brandName(b))}</h3>
-   <div class="kpis"><div class="kpi"><small>수집 링크</small><b>${fmt(items.length)}</b></div><div class="kpi"><small>전체 언급 (본문+댓글)</small><b>${fmt(su.total)}</b></div><div class="kpi"><small>긍정</small><b class="up">${fmt(su.P)} <small>${pct(su.P / (su.total || 1))}</small></b></div><div class="kpi"><small>부정</small><b class="dn">${fmt(su.N)} <small>${pct(su.N / (su.total || 1))}</small></b></div><div class="kpi"><small>중립</small><b>${fmt(su.neu)}</b></div><div class="kpi"><small>감성지수 (−1~1)</small><b class="${su.score >= 0 ? 'up' : 'dn'}">${su.score.toFixed(2)}</b></div></div>
-   ${table(['출처', '링크', '언급', '긍정', '부정', '중립', '감성지수'], bySrc)}
-   <div class="grid g2"><div><h4>긍정 키워드</h4>${su.pos.slice(0, 6).map(x => `<div class="row"><span style="width:110px">${esc(x.k)}</span>${bar(x.n, su.pos[0].n, 'var(--ok)')}<small>${x.n}</small></div>`).join('') || '<p class="muted">없음</p>'}</div>
-   <div><h4>부정 키워드</h4>${su.neg.slice(0, 6).map(x => `<div class="row"><span style="width:110px">${esc(x.k)}</span>${bar(x.n, su.neg[0].n, 'var(--bad)')}<small>${x.n}</small></div>`).join('') || '<p class="muted">없음</p>'}</div></div></div>
-  <div class="card"><h3>③ 긍·부정 언급 추이 — 감성지수 30일</h3>${tr.active >= 2 ? `${line(tr.vals, tr.vals[29] < tr.vals[0] ? 'var(--bad)' : 'var(--ok)')}<small class="muted">현재 ${tr.vals[29].toFixed(2)} (30일 전 ${tr.vals[0].toFixed(2)}) · 최근 30일 중 언급 있는 날 ${tr.active}일</small>` : `<p class="muted">최근 30일 안에 작성된 언급이 ${tr.active ? '하루치뿐' : '없어'} 추이를 그릴 수 없습니다. 최근 글·라이브 링크를 더 수집하세요.</p>`}</div>
-  <div class="card"><h3>④ 부정 이슈 조기 경보</h3><div class="row"><label class="inline">임계 배수(직전 평균 대비) <input type="number" min="1" step=".5" value="${S.thr}" data-act="thr" style="width:80px"></label><span class="muted">최근 7일 부정 언급 수를 그 전 23일의 주 평균과 비교</span></div>
-   <div class="list" style="margin-top:10px">${alerts.map(a => `<details class="item ${a.hit ? 'bad-box' : ''}"><summary class="row"><b>${esc(a.k)}</b><span>전체 ${a.n}건 · 최근 7일 ${a.now}건 / 직전 주평균 ${a.prev.toFixed(1)}건</span>${a.hit ? '<span class="tag bad">경보</span>' : '<span class="tag ok">정상</span>'}</summary>${MAN[a.k] ? `<span>대응 매뉴얼(초안): ${MAN[a.k]}</span>` : ''}<div class="list">${a.hits.slice(0, 5).map(mention).join('')}</div></details>`).join('') || '<p class="muted">부정 키워드가 없습니다.</p>'}</div></div>
-  <div class="card"><h3>⑤ 언급 원문 (${fmt(list.length)}건) — 클릭하면 원문 링크로 이동</h3>
-   <div class="row">${tabs('rl', ['전체', '긍정', '부정', '중립'].map(x => [x, x]), fl)}${srcs.length > 1 ? tabs('rs', [['전체', '모든 출처'], ...srcs.map(x => [x, x])], fs) : ''}</div>
-   <div class="list" style="margin-top:10px">${list.slice(0, sub('rn', 40)).map(mention).join('') || '<p class="muted">해당 언급이 없습니다.</p>'}</div>
-   ${list.length > sub('rn', 40) ? `<div class="row" style="margin-top:8px"><button class="btn" data-act="repmore">더 보기 (${fmt(list.length - sub('rn', 40))}건 남음)</button></div>` : ''}</div>
-  <div class="card"><h3>⑥ 수집한 링크 (${items.length})</h3><div class="list">${items.map(r => `<div class="item"><div class="row">${sentTag(r.overall.label)}<span class="tag">${esc(r.sourceName)}</span><a href="${esc(safeUrl(r.url))}" target="_blank" rel="noopener"><b>${esc(r.title || r.url)}</b> ↗</a></div>
+  <p class="note">수집 범위: 유튜브 영상 정보·댓글(최대 300개) / 블로그 본문·댓글 / 카페 공개 글 본문·댓글(회원 전용 글은 제목만) / 쇼핑라이브 방송 정보·채팅 / 인스타그램 공개 미리보기. 감성 판정은 한국어 감성 사전(부정어·역접 처리) 기준입니다.</p>
+  ${items.length ? `<details class="item" style="margin-top:8px"><summary class="row"><b>등록한 링크 ${items.length}개</b></summary><div class="list">${items.map(r => `<div class="item"><div class="row">${sentTag(r.overall.label)}<span class="tag">${esc(r.sourceName)}</span><a href="${esc(safeUrl(r.url))}" target="_blank" rel="noopener"><b>${esc(r.title || r.url)}</b> ↗</a></div>
     <small class="muted">${esc(brandName(r.b))} · ${esc(r.author || '-')} · 작성 ${shortD(r.date) || '-'} · 수집 ${shortD(r.at)} · 본문 ${sentTag(r.body.label)} · 댓글 ${(r.comments || []).length}건 (긍정 ${r.counts.긍정} / 부정 ${r.counts.부정} / 중립 ${r.counts.중립})${r.extra && r.extra.likes != null ? ' · 좋아요 ' + esc(r.extra.likes) : ''}${r.extra && r.extra.commentCount != null && !(r.comments || []).length ? ' · 댓글 수 ' + esc(r.extra.commentCount) : ''}${r.extra && r.extra.views ? ' · 조회 ' + fmt(r.extra.views) : ''}${r.extra && r.extra.followers ? ' · 팔로워 ' + esc(r.extra.followers) + ' · 게시물 ' + esc(r.extra.posts) : ''}</small>
     ${r.limited ? `<small class="dn">${esc(r.limited)}</small>` : ''}${r.text ? `<span class="muted">${esc(cut(r.text, 160))}</span>` : ''}
-    <div class="row"><button class="btn sm" data-act="repre" data-id="${r.id}" ${srv ? '' : 'disabled'}>다시 수집</button><button class="btn sm" data-act="repdel" data-id="${r.id}">삭제</button></div></div>`).join('')}</div></div>
-  <div class="card"><h3>⑦ 고품질 긍정 리뷰 → 위젯 · 카드뉴스</h3><div class="list">${best.map(x => `<div class="item"><span>“${esc(cut(x.text, 160))}”</span><small class="muted">${esc(x.src)} · ${esc(x.author || '익명')} · ${shortD(x.date)} · <a href="${esc(safeUrl(x.url))}" target="_blank" rel="noopener">원문 ↗</a></small><div class="row"><button class="btn sm" data-act="revcard" data-t="${esc(cut(x.text, 90))}">카드뉴스 PNG</button><button class="btn sm" data-act="revwidget" data-t="${esc(cut(x.text, 160))}">위젯 HTML 복사</button></div></div>`).join('') || '<p class="muted">20자 이상 긍정 언급이 아직 없습니다.</p>'}</div></div>` : '<div class="card"><p class="muted">아직 수집한 링크가 없습니다. 위에 링크를 넣고 수집하면 브랜드 평판 지표·추이·경보·원문 목록이 실데이터로 채워집니다.</p></div>'}`;
+    <div class="row"><button class="btn sm" data-act="repre" data-id="${r.id}" ${srv ? '' : 'disabled'}>다시 수집</button><button class="btn sm" data-act="repdel" data-id="${r.id}">삭제</button></div></div>`).join('')}</div></details>` : ''}</div>
+  ${ms.length ? `
+  <div class="card"><h3>⑤ 긍·부정 언급 추이 — 감성지수 30일</h3>${tr.active >= 2 ? `${line(tr.vals, tr.vals[29] < tr.vals[0] ? 'var(--bad)' : 'var(--ok)')}<small class="muted">현재 ${tr.vals[29].toFixed(2)} (30일 전 ${tr.vals[0].toFixed(2)}) · 최근 30일 중 언급 있는 날 ${tr.active}일</small>` : `<p class="muted">최근 30일 안에 작성된 언급이 ${tr.active ? '하루치뿐' : '없어'} 추이를 그릴 수 없습니다.</p>`}</div>
+  <div class="card"><h3>⑥ 부정 이슈 조기 경보</h3><div class="row"><label class="inline">임계 배수(직전 평균 대비) <input type="number" min="1" step=".5" value="${S.thr}" data-act="thr" style="width:80px"></label><span class="muted">최근 7일 부정 언급 수를 그 전 23일의 주 평균과 비교</span></div>
+   <div class="list" style="margin-top:10px">${alerts.map(a => `<details class="item ${a.hit ? 'bad-box' : ''}"><summary class="row"><b>${esc(a.k)}</b><span>전체 ${a.n}건 · 최근 7일 ${a.now}건 / 직전 주평균 ${a.prev.toFixed(1)}건</span>${a.hit ? '<span class="tag bad">경보</span>' : '<span class="tag ok">정상</span>'}</summary>${MAN[a.k] ? `<span>대응 매뉴얼(초안): ${MAN[a.k]}</span>` : ''}<div class="list">${a.hits.slice(0, 5).map(mention).join('')}</div></details>`).join('') || '<p class="muted">부정 키워드가 없습니다.</p>'}</div></div>
+  <div class="card"><h3>⑦ 언급 원문 (${fmt(list.length)}건) — 클릭하면 원문 링크로 이동</h3>
+   <div class="row">${tabs('rl', ['전체', '긍정', '부정', '중립'].map(x => [x, x]), fl)}${srcs.length > 1 ? tabs('rs', [['전체', '모든 채널'], ...srcs.map(x => [x, x])], fs) : ''}</div>
+   <div class="list" style="margin-top:10px">${list.slice(0, sub('rn', 40)).map(mention).join('') || '<p class="muted">해당 언급이 없습니다.</p>'}</div>
+   ${list.length > sub('rn', 40) ? `<div class="row" style="margin-top:8px"><button class="btn" data-act="repmore">더 보기 (${fmt(list.length - sub('rn', 40))}건 남음)</button></div>` : ''}</div>
+  <div class="card"><h3>⑧ 고품질 긍정 리뷰 → 위젯 · 카드뉴스</h3><div class="list">${best.map(x => `<div class="item"><span>“${esc(cut(x.text, 160))}”</span><small class="muted">${esc(x.src)} · ${esc(x.author || '익명')} · ${shortD(x.date)} · <a href="${esc(safeUrl(x.url))}" target="_blank" rel="noopener">원문 ↗</a></small><div class="row"><button class="btn sm" data-act="revcard" data-t="${esc(cut(x.text, 90))}">카드뉴스 PNG</button><button class="btn sm" data-act="revwidget" data-t="${esc(cut(x.text, 160))}">위젯 HTML 복사</button></div></div>`).join('') || '<p class="muted">20자 이상 긍정 언급이 아직 없습니다.</p>'}</div></div>` : '<div class="card"><p class="muted">아직 수집한 언급이 없습니다. 위에서 브랜드 키워드로 검색하거나 링크를 등록하면 채널 분포·긍부정·주제·우선 대응 이슈가 실데이터로 채워집니다.</p></div>'}`;
+}
+async function repSearch(kw, b) {
+  const p = $('#repsprog'); if (p) p.textContent = '채널별 검색 중… (10~20초)';
+  try {
+    const j = await api('rep/search', { method: 'POST', body: { kw } }), now = new Date().toISOString();
+    (SUB.repSt ||= {})[b] = SUB.repStLast = j.status; S.rep ||= [];
+    let add = 0, upd = 0;
+    for (const r of j.rows) {
+      const old = S.rep.find(x => x.b === b && x.url === r.url);
+      if (old) { if (old.via === 'search') { Object.assign(old, r, { id: old.id, b, at: now, done: old.done }); upd++; } continue; }
+      S.rep.push({ id: 'r' + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36), b, at: now, ...r }); add++;
+    }
+    // 브랜드별 검색 결과는 최근 글 500건까지만 보관 (저장 용량)
+    const mine = S.rep.filter(x => x.b === b && x.via === 'search').sort((a, c) => String(c.date || c.at).localeCompare(String(a.date || a.at)));
+    if (mine.length > 500) { const drop = new Set(mine.slice(500).map(x => x.id)); S.rep = S.rep.filter(x => !drop.has(x.id)); }
+    save(); render();
+    const fails = Object.entries(j.status).filter(([, v]) => typeof v === 'string' && v.startsWith('실패')).map(([k]) => REP_CHK[k]);
+    toast(`검색 완료 — 새 글 ${add}건 · 갱신 ${upd}건${fails.length ? ` · 실패: ${fails.join(', ')}` : ''}`);
+  } catch (er) { if (p) p.textContent = ''; toast('검색 실패: ' + er.message); }
 }
 const cut = (s, n) => (s = String(s || '').replace(/\s+/g, ' ').trim()).length > n ? s.slice(0, n) + '…' : s;
 async function repCollect(urls, b, replaceId) {
@@ -472,7 +548,7 @@ function render() {
   $('#view').innerHTML = VIEWS[PAGE]();
 }
 function go(p) { PAGE = p; location.hash = p; render(); scrollTo(0, 0);
-  if (MODE === 'server' && (p === 'ifind' || p === 'admin')) api('integrations').then(a => { const ch = JSON.stringify(a) !== JSON.stringify(S.apis); S.apis = a; if (ch && PAGE === p) render(); }).catch(() => { }); }
+  if (MODE === 'server' && (p === 'ifind' || p === 'admin' || p === 'rep')) api('integrations').then(a => { const ch = JSON.stringify(a) !== JSON.stringify(S.apis); S.apis = a; if (ch && PAGE === p) render(); }).catch(() => { }); }
 
 const ACT = {
   go: e => go(e.dataset.p), print: () => print(), logout: async () => { sessionStorage.removeItem('wps_u'); if (MODE === 'server') await api('logout', { method: 'POST' }).catch(() => { }); location.reload(); },
@@ -516,7 +592,9 @@ const ACT = {
   itpl: e => { S.tpl = { ...tpl(), [e.dataset.k]: e.value }; save(); },
   repdel: e => { if (!confirm('이 링크의 수집 데이터를 삭제할까요?')) return; S.rep = S.rep.filter(x => x.id !== e.dataset.id); save(); render(); },
   repre: e => { const r = S.rep.find(x => x.id === e.dataset.id); if (r) { toast('다시 수집 중…'); repCollect([r.input || r.url], r.b, r.id); } },
-  represync: () => { const its = repItems(curBrand()); if (!its.length) return; toast(its.length + '개 링크 다시 수집 중…'); (async () => { for (const r of its) await repCollect([r.input || r.url], r.b, r.id); })(); },
+  repdone: e => { const r = (S.rep || []).find(x => x.id === e.dataset.id); if (!r) return; const k = e.dataset.k, d = r.done || []; r.done = d.includes(k) ? d.filter(x => x !== k) : [...d, k]; save(); render(); },
+  repclear: () => { const b = curBrand(), n = repItems(b).filter(r => r.via === 'search').length; if (!n || !confirm(`${brandName(b)} 키워드 검색으로 모은 글 ${n}건을 지울까요? (직접 등록한 링크는 남습니다)`)) return; S.rep = S.rep.filter(r => !(r.via === 'search' && (b === 'all' || r.b === b))); save(); render(); },
+  represync: () => { const its = repItems(curBrand()).filter(r => r.via !== 'search'); if (!its.length) return; toast(its.length + '개 링크 다시 수집 중…'); (async () => { for (const r of its) await repCollect([r.input || r.url], r.b, r.id); })(); },
   repmore: () => { SUB.rn = sub('rn', 40) + 40; render(); },
   catrun: async e => { const cat = icats().find(c => c.id === e.dataset.id); if (!cat || SUB.catRun) return; const D = catDb(cat.id, true), HT = (S.htag ||= {}), u7 = htUsed7();
     const oeOff = !!(HT.oeOff && Date.now() - new Date(HT.oeOff) < 3 * 864e5); // oEmbed 승인 전: 해시태그 게시물은 작성자를 알 수 없어 검색 한도만 씀
@@ -628,6 +706,7 @@ document.addEventListener('submit', e => {
   const f = e.target.dataset.form; if (!f) return; e.preventDefault();
   if (f === 'kwsearch') { const q = $('#kwq').value.trim(); SUB.kwq = q; if (q && !S.kwHist.includes(q)) { S.kwHist.unshift(q); S.kwHist = S.kwHist.slice(0, 20); save(); } render();
     if (q && MODE === 'server') api('keywords?q=' + encodeURIComponent(q)).then(j => { SUB.kwReal = j.rows; render(); }, () => { SUB.kwReal = null; }); }
+  if (f === 'repsearch') { if (MODE !== 'server') return toast('검색은 서버 모드에서만 됩니다'); const kw = $('#repkw').value.trim(); if (!kw) return toast('브랜드 키워드를 입력하세요'); repSearch(kw, $('#repb').value); return; }
   if (f === 'repadd') { if (MODE !== 'server') return toast('링크 수집은 서버 모드에서만 됩니다'); const urls = [...new Set($('#repurls').value.split(/\s+/).map(x => x.trim()).filter(x => /^(https?:\/\/)?[\w-]+(\.[\w-]+)+\//i.test(x)))]; if (!urls.length) return toast('링크를 입력하세요'); toast(urls.length + '개 링크 수집 중…'); repCollect(urls, $('#repb').value); }
   if (f === 'catpaste') { const id = e.target.dataset.id, D = catDb(id, true), links = $('#catlinks').value.split(/\s+/).filter(x => /instagram\.com|^@/.test(x)); if (!links.length) return toast('인스타그램 링크나 @계정을 넣으세요'); toast(links.length + '개 확인 중…');
     api('ig/resolve', { method: 'POST', body: { links: links.slice(0, 24) } }).then(j => { j.rows.forEach(r => r.source = '직접 추가'); mergeCat(D, j.rows); D.rows.forEach(r => { if (j.rows.some(x => x.username === r.username)) r.hide = false; }); save(); render(); const bad = j.errors.length + j.rows.filter(r => r.error).length; toast(j.rows.filter(r => !r.error).length + '명 추가' + (bad ? ' · 확인 실패 ' + bad + '건' : '')); }, er => toast('확인 실패: ' + er.message)); }

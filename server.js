@@ -106,6 +106,8 @@ app.put('/api/state/:key', auth, (req, res) => {
 
 // ---------- 평판·리뷰: 링크 실데이터 수집 + 감성 분석 (Worker와 같은 모듈 사용) ----------
 const repMod = import('./worker/rep.mjs');
+const brandMod = import('./worker/brand.mjs');
+app.post('/api/rep/search', auth, async (req, res) => { try { res.json(await (await brandMod).brandSearch(req.body || {}, envx())); } catch (e) { res.status(400).json({ error: e.message }); } });
 app.post('/api/rep/collect', auth, async (req, res) => {
   const list = [...new Set(((req.body || {}).urls || []).map(x => String(x).trim()).filter(Boolean))].slice(0, 5);
   if (!list.length) return res.status(400).json({ error: 'urls required' });
@@ -123,7 +125,7 @@ const INTEGRATIONS = {
   higgs: () => !!env('HIGGSFIELD_API_KEY'), slack: () => !!env('SLACK_WEBHOOK_URL'), kakao: () => !!env('KAKAO_ALIMTALK_KEY'),
 };
 const igMod = import('./worker/ig.mjs'), snsMod = import('./worker/sns.mjs');
-app.get('/api/integrations', auth, async (req, res) => res.json({ metaSrc: envx().META_SRC, metaAt: envx().META_AT || '', naverSrc: envx().NAVER_SRC, naverAt: envx().NAVER_AT || '', ...(await igMod).igCaps(envx()), ...(await snsMod).snsCaps(envx()), ...Object.fromEntries(Object.entries(INTEGRATIONS).map(([k, f]) => [k, f()])) }));
+app.get('/api/integrations', auth, async (req, res) => res.json({ brandCh: (await brandMod).brandCaps(envx()), metaSrc: envx().META_SRC, metaAt: envx().META_AT || '', naverSrc: envx().NAVER_SRC, naverAt: envx().NAVER_AT || '', ...(await igMod).igCaps(envx()), ...(await snsMod).snsCaps(envx()), ...Object.fromEntries(Object.entries(INTEGRATIONS).map(([k, f]) => [k, f()])) }));
 // ---------- 인스타그램 발굴(검색어·링크 → 실제 계정) · 발송 (Worker와 같은 모듈) ----------
 app.post('/api/ig/resolve', auth, async (req, res) => { try { res.json(await (await igMod).igResolve((req.body || {}).links, '링크', 12, envx())); } catch (e) { res.status(502).json({ error: e.message }); } });
 app.get('/api/ig/discover', auth, async (req, res) => { try { res.json(await (await igMod).igDiscover(req.query.q, envx())); } catch (e) { res.status(400).json({ error: e.message }); } });

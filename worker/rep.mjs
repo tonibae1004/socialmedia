@@ -76,11 +76,47 @@ export function detect(raw) {
   if (/shoppinglive\.naver\.com$/.test(h)) { const m = p.match(/\/(lives|replays)\/(\d+)/); return m ? { type: 'naver_live', id: m[2] } : { type: 'web' }; }
   if (/(^|\.)instagram\.com$/.test(h)) { const m = p.match(/^\/(?:[A-Za-z0-9._]+\/)?(p|reel|reels|tv)\/([A-Za-z0-9_-]+)/); return m ? { type: 'instagram', code: m[2] } : { type: 'instagram_profile' }; }
   if (h === 'naver.me' || h === 'm.site.naver.com') return { type: 'short' };
+  { const m = /(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|live\/|embed\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/i.exec(String(raw)); if (m) return { type: 'youtube', id: m[1] }; }
   return { type: 'web' };
 }
-export const SOURCE_NAME = { naver_blog: '네이버 블로그', naver_cafe: '네이버 카페', naver_live: '네이버 쇼핑라이브', instagram: '인스타그램', instagram_profile: '인스타그램', web: '웹페이지' };
+export const SOURCE_NAME = { naver_blog: '네이버 블로그', naver_cafe: '네이버 카페', naver_live: '네이버 쇼핑라이브', youtube: '유튜브', instagram: '인스타그램', instagram_profile: '인스타그램', web: '웹페이지' };
 
 // ---------- 소스별 수집기 ----------
+// 유튜브 영상: 제목·채널·게시일·설명·조회수 + 댓글 (YOUTUBE_API_KEY가 있으면 공식 API, 없으면 공개 페이지의 댓글 목록)
+const jstr = s => { try { return JSON.parse('"' + s + '"'); } catch { return s; } };
+const YQ = '((?:[^"\\\\]|\\\\.)*)';
+async function youtube({ id }, env) {
+  const H = { 'User-Agent': UA, 'Accept-Language': 'ko-KR,ko;q=0.9', Cookie: 'CONSENT=YES+1' };
+  const html = await (await fetch('https://www.youtube.com/watch?v=' + id + '&hl=ko&gl=KR', { headers: H })).text();
+  const vd = (html.split('"videoDetails":{')[1] || '').slice(0, 12000), pk = (src, k) => jstr(((new RegExp('"' + k + '":"' + YQ + '"')).exec(src) || [])[1] || '');
+  const title = pk(vd, 'title'); if (!title) throw new Error('유튜브 영상 정보를 가져오지 못했습니다 (비공개·삭제된 영상이거나 유튜브가 서버 요청을 막음)');
+  const out = { url: 'https://www.youtube.com/watch?v=' + id, title, author: pk(vd, 'author'), text: cut(pk(vd, 'shortDescription'), MAX_BODY), date: iso(pk(html, 'publishDate') || pk(html, 'uploadDate')), image: 'https://i.ytimg.com/vi/' + id + '/hqdefault.jpg', extra: { views: (/"viewCount":"(\d+)"/.exec(vd) || [])[1] || null }, comments: [] };
+  try {
+    if (env && env.YOUTUBE_API_KEY) {
+      const j = await (await fetch(`https://www.googleapis.com/youtube/v3/commentThreads?part=snippet&maxResults=100&order=relevance&textFormat=plainText&videoId=${id}&key=${env.YOUTUBE_API_KEY}`)).json();
+      if (j.error) throw new Error(j.error.message);
+      out.comments = (j.items || []).map(x => x.snippet.topLevelComment.snippet).map(c => ({ text: cut(c.textDisplay, MAX_C), author: c.authorDisplayName, date: c.publishedAt, likes: c.likeCount }));
+    } else {
+      const ver = (/"INNERTUBE_CLIENT_VERSION":"([^"]+)"/.exec(html) || [])[1] || '2.20250101.00.00';
+      const tokens = h => [...h.matchAll(/"continuationCommand":\{"token":"([^"]+)","request":"CONTINUATION_REQUEST_TYPE_WATCH_NEXT"/g)].map(m => m[1]);
+      let ct = tokens(html).pop();
+      for (let p = 0; p < 3 && ct && out.comments.length < MAX_COMMENTS; p++) {
+        const r = await fetch('https://www.youtube.com/youtubei/v1/next?prettyPrint=false', { method: 'POST', headers: { ...H, 'Content-Type': 'application/json' }, body: JSON.stringify({ context: { client: { clientName: 'WEB', clientVersion: ver, hl: 'ko', gl: 'KR' } }, continuation: ct }) }), t = await r.text();
+        for (const ch of t.split('"commentEntityPayload":').slice(1)) { const seg = ch.slice(0, 5000), txt = jstr((new RegExp('"content":\\{"content":"' + YQ + '"')).exec(seg)?.[1] || ''); if (!txt) continue;
+          out.comments.push({ text: cut(txt, MAX_C), author: jstr((new RegExp('"displayName":"' + YQ + '"')).exec(seg)?.[1] || ''), date: relTime(jstr((new RegExp('"publishedTime":"' + YQ + '"')).exec(seg)?.[1] || '')) }); }
+        ct = tokens(t).pop();
+      }
+      if (!out.comments.length) out.limited = '댓글을 가져오지 못했습니다 (댓글 사용 중지 또는 유튜브가 서버 요청을 막음) — 관리자에게 YOUTUBE_API_KEY 연결을 요청하세요';
+    }
+  } catch (e) { out.limited = '댓글 수집 실패: ' + e.message; }
+  return out;
+}
+function relTime(t) {
+  const m = /(\d+)\s*(초|분|시간|일|주|개월|달|년|second|minute|hour|day|week|month|year)/i.exec(String(t || '')); if (!m) return '';
+  const ms = { 초: 1e3, second: 1e3, 분: 6e4, minute: 6e4, 시간: 36e5, hour: 36e5, 일: 864e5, day: 864e5, 주: 6048e5, week: 6048e5, 개월: 2592e6, 달: 2592e6, month: 2592e6, 년: 31536e6, year: 31536e6 }[m[2].toLowerCase()] || 0;
+  return ms ? new Date(Date.now() - +m[1] * ms).toISOString() : '';
+}
+
 async function naverBlog({ blogId, logNo }) {
   const page = `https://m.blog.naver.com/PostView.naver?blogId=${blogId}&logNo=${logNo}`, html = await (await get(page)).text();
   const paras = [...html.matchAll(/<p class="se-text-paragraph[^"]*"[^>]*>([\s\S]*?)<\/p>/g)].map(m => strip(m[1])).filter(Boolean);
@@ -165,7 +201,7 @@ export async function collect(raw, env) {
   let d = detect(url);
   if (d.type === 'invalid') throw new Error('올바른 링크가 아닙니다');
   if (d.type === 'short') { const r = await get(url); url = r.url; d = detect(url); }
-  const fn = { naver_blog: () => naverBlog(d), naver_cafe: () => naverCafe(d), naver_live: () => naverLive(d), instagram: () => instagram(d, url, env), instagram_profile: () => igProfile(url) }[d.type] || (() => web(url));
+  const fn = { naver_blog: () => naverBlog(d), naver_cafe: () => naverCafe(d), naver_live: () => naverLive(d), youtube: () => youtube(d, env), instagram: () => instagram(d, url, env), instagram_profile: () => igProfile(url) }[d.type] || (() => web(url));
   const x = await fn();
   const comments = (x.comments || []).map(withS), body = pick3(sentiment([x.title, x.text].join('\n')));
   const cnt = { 긍정: 0, 부정: 0, 중립: 0 }; comments.forEach(c => cnt[c.label]++);

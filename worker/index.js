@@ -1,5 +1,6 @@
 // 위플랫폼 스튜디오 — Cloudflare Workers 백엔드 (무료 플랜). 정적 화면은 assets, /api/* 는 이 Worker.
 import { collect } from './rep.mjs';
+import { brandSearch, brandCaps } from './brand.mjs';
 import { igResolve, igDiscover, igSend, igCaps, igCategory, metaCheck, metaVerify, naverVerify } from './ig.mjs';
 import { snsResolve, snsDiscover, snsCaps } from './sns.mjs';
 // 저장소: Workers KV (STUDIO). 광고 데이터는 브랜드·매체별 조각으로 저장해 무료 플랜 CPU 제한(10ms) 안에서 문자열 그대로 합쳐 응답한다.
@@ -193,7 +194,7 @@ async function handle(req, env) {
     if (k === 'competitors' && compOver(b.value)) return json({ error: '경쟁사는 브랜드별 최대 10개' }, 400);
     st[k] = b.value; await env.STUDIO.put('state', JSON.stringify(st)); return json({ ok: true });
   }
-  if (path === 'integrations') return json({ metaSrc: env.META_SRC, metaAt: env.META_AT || '', naverSrc: env.NAVER_SRC, naverAt: env.NAVER_AT || '', ...igCaps(env), ...snsCaps(env), naver: COL.naver.ok(env), google: COL.google.ok(env), meta: COL.meta.ok(env), ga4: !!env.GA4_PROPERTY_ID, instagram: !!(env.META_ACCESS_TOKEN && env.IG_USER_ID), higgs: !!env.HIGGSFIELD_API_KEY, slack: !!env.SLACK_WEBHOOK_URL, kakao: !!env.KAKAO_ALIMTALK_KEY });
+  if (path === 'integrations') return json({ brandCh: brandCaps(env), metaSrc: env.META_SRC, metaAt: env.META_AT || '', naverSrc: env.NAVER_SRC, naverAt: env.NAVER_AT || '', ...igCaps(env), ...snsCaps(env), naver: COL.naver.ok(env), google: COL.google.ok(env), meta: COL.meta.ok(env), ga4: !!env.GA4_PROPERTY_ID, instagram: !!(env.META_ACCESS_TOKEN && env.IG_USER_ID), higgs: !!env.HIGGSFIELD_API_KEY, slack: !!env.SLACK_WEBHOOK_URL, kakao: !!env.KAKAO_ALIMTALK_KEY });
   if (path === 'ads' && m === 'GET') {
     const ok = new Set(viewFor(await getState(env), u).brands.map(b => b.id)), idx = (await env.STUDIO.get('ads-index', 'json') || []).filter(s => ok.has(s.split(':')[1]));
     const parts = (await Promise.all(idx.map(s => env.STUDIO.get(s)))).filter(Boolean).map(t => t.slice(1, -1)).filter(Boolean); // 파싱 없이 이어 붙임
@@ -241,6 +242,7 @@ async function handle(req, env) {
     } catch (e) { return json({ error: e.message }, 502); }
   }
   // ---------- 평판·리뷰: 링크 실데이터 수집 + 감성 분석 (요청당 최대 5개 — 무료 플랜 하위 요청 50개 제한) ----------
+  if (path === 'rep/search' && m === 'POST') { const b = await req.json().catch(() => ({})); try { return json(await brandSearch(b, env)); } catch (e) { return json({ error: e.message }, 400); } }
   if (path === 'rep/collect' && m === 'POST') {
     const { urls } = await req.json().catch(() => ({})), list = [...new Set((urls || []).map(x => String(x).trim()).filter(Boolean))].slice(0, 5);
     if (!list.length) return json({ error: 'urls required' }, 400);
